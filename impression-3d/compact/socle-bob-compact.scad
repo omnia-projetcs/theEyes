@@ -1,8 +1,8 @@
 // Bob - Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN (30685).
-// Select a part to export it in its printing orientation.
-part = "assemblage"; // [assemblage, base, facade, gabarit]
+// Select a part to export it in its print orientation.
+part = "assemblage"; // [assemblage:Assembly, base:Base, facade:Bezel, gabarit:Clip fit gauge]
 
-/* [Dimensions en mm] */
+/* [Dimensions in mm] */
 case_diameter = 58;
 case_depth = 51.1;
 cradle_diametral_clearance = 0.6;
@@ -10,7 +10,7 @@ clip_throat = 54.8;
 glass_diameter = 50;
 glass_diametral_clearance = 0.65;
 screen_axis_height = 54;
-// Pads on the back of the facade contact the original black rim.
+// Pads on the back of the bezel rest against the original black rim.
 face_pad = 1.2;
 
 /* [Hidden] */
@@ -64,7 +64,7 @@ module foot() {
                     rounded_rect(base_width-1.6, depth-1.6, 6.2);
             }
         }
-        // Open from the front and through the foot to maximise plug clearance.
+        // Open the cutout through the front and bottom for USB-C plug clearance.
         translate([0, 0, -eps]) linear_extrude(base_height+2*eps) hull() {
             translate([0, base_front-9]) circle(r=11, $fn=48);
             translate([0, 10.2]) circle(r=11, $fn=48);

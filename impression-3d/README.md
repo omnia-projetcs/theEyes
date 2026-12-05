@@ -1,30 +1,30 @@
-# Socle 90° pour Bob
+# 90° stand for Bob
 
-Le berceau reçoit le **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN V2**, avec son boîtier de haut-parleur de Ø58 × 51,1 mm. L’écran reste vertical, avec son centre à 80 mm de la table. Le cabochon Dophee Ø50 mm se monte face plate vers l’écran, dans une façade indépendante.
+The cradle fits the **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN V2** with its Ø58 × 51.1 mm speaker enclosure. The display stands upright with its center 80 mm above the table. The separate bezel holds a Ø50 mm Dophee glass cabochon with its flat side facing the display.
 
-| Fichier | Dimensions d’impression |
+| File | Print dimensions |
 | --- | --- |
 | [base-bob.stl](base-bob.stl) | 84 × 82 × 67 mm |
-| [facade-cabochon-50.stl](facade-cabochon-50.stl) | 64 × 104,3 × 5,2 mm |
+| [facade-cabochon-50.stl](facade-cabochon-50.stl) | 64 × 104.3 × 5.2 mm |
 
-Les STL sont orientés pour le plateau. Imprimer en **PETG**, avec une buse de 0,4 mm, des couches de 0,2 mm, 4 parois et 15 à 20 % de remplissage pour le socle. Les pièces sont conçues pour une impression sans supports. Garder la façade à plat jusqu’à son refroidissement.
+The STL files are oriented for the build plate. Print in **PETG** with a 0.4 mm nozzle, 0.2 mm layers, and four perimeters. Use 15–20% infill for the stand. Both parts print without supports. Keep the bezel flat as it cools.
 
-## Montage
+## Assembly
 
-1. Poser le cabochon dans la façade, à sec. Le logement fait Ø50,65 mm et l’ouverture visible Ø47,8 mm. Une fois l’ajustement vérifié, fixer le verre avec trois petits points de silicone neutre transparent sur l’épaulement périphérique. Le laisser durcir selon la notice.
-2. Fixer la façade au socle avec **2 vis M3 × 14 mm à tête cylindrique ou bombée** (tête Ø6 mm maximum) et 2 écrous M3. Les têtes se placent dans les lamages à l’avant. Au dos de la bague, répartir trois petites pastilles souples de 1,2 mm d’épaisseur, centrées à environ 27 mm de l’axe. Elles prennent appui sur le cadre noir d’origine, autour de l’écran.
-3. Passer une sangle autoagrippante de **12 à 15 mm de large, environ 350 mm de long**, dans le tunnel du socle. Poser Bob dans le berceau, écran vers l’avant et USB-C en bas. Avancer le boîtier jusqu’aux pastilles, puis fermer la sangle autour de la partie cylindrique du haut-parleur. Garder sa face arrière dégagée.
-4. Brancher le câble USB-C par dessous. Le socle laisse environ 43 mm entre le point bas du boîtier et le dessus de la base. Sur le côté droit, **BOOT** en haut déclenche l’action habituelle et **RESET** en bas redémarre Bob. Le tactile à travers le cabochon reste à vérifier avec le verre réel.
+1. Dry-fit the cabochon in the bezel. The recess is Ø50.65 mm and the visible opening is Ø47.8 mm. Once the glass fits, secure it with three small dots of clear, neutral-cure silicone on the ledge. Follow the silicone manufacturer's curing instructions.
+2. Fasten the bezel to the stand with **two M3 × 14 mm cap-head or button-head screws** with heads up to Ø6 mm and two M3 nuts. Seat the screw heads in the front counterbores. Space three small, 1.2 mm thick soft pads around the back of the ring, with their centers about 27 mm from the axis. The pads rest against the original black rim around the display.
+3. Thread a hook-and-loop strap **12–15 mm wide and about 350 mm long** through the tunnel in the stand. Set Bob in the cradle with the display facing forward and the USB-C port pointing down. Slide the enclosure forward until it touches the pads, then fasten the strap around the cylindrical speaker enclosure. Keep the back of the speaker clear.
+4. Plug in the USB-C cable from below. There is about 43 mm of clearance between the bottom of the enclosure and the top of the base. On the right side, the upper **BOOT** button triggers the usual action and the lower **RESET** button restarts Bob. Check touch response through the actual glass after assembly.
 
-## Ajustement
+## Fit and export
 
-Les maillages ont été vérifiés numériquement. Le serrage, le passage de la fiche du câble et la cote réelle du cabochon restent à valider au montage. Si le verre est trop serré, mesurer son diamètre et corriger `glass_diameter` ou `glass_diametral_clearance` dans [socle-bob.scad](socle-bob.scad). La profondeur du dôme est libre côté avant.
+The meshes were checked digitally. Verify the strap fit, USB-C plug clearance, and actual cabochon diameter during assembly. If the glass fits too tightly, measure its diameter and adjust `glass_diameter` or `glass_diametral_clearance` in the OpenSCAD model. The dome can protrude freely at the front. [OpenSCAD model](socle-bob.scad)
 
-Pour réexporter les pièces avec OpenSCAD depuis ce dossier, utiliser les commandes suivantes.
+Run these commands from this directory to export the print-ready parts with OpenSCAD.
 
 ```bash
 openscad --export-format binstl -D 'part="base"' -o base-bob.stl socle-bob.scad
 openscad --export-format binstl -D 'part="facade"' -o facade-cabochon-50.stl socle-bob.scad
 ```
 
-Le plan Waveshare fixe le diamètre du boîtier avant et montre la disposition du port USB-C et des deux boutons. [Plan coté Waveshare](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-1.85C/ESP32-S3-Touch-LCD-1_85C-dimension.pdf)
+The Waveshare drawing specifies the front housing diameter and shows where the USB-C port and both buttons sit. [Waveshare dimension drawing](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-1.85C/ESP32-S3-Touch-LCD-1_85C-dimension.pdf)

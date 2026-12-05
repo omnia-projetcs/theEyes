@@ -1,8 +1,9 @@
 """Expose Bob's microphone as a PipeWire audio source."""
 
 from array import array
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 import fcntl
+from pathlib import Path
 import shutil
 import socket
 import subprocess
@@ -16,6 +17,7 @@ class PcMicrophone:
         self.rate = rate
         self.block_bytes = rate * 2 // 50
         self.pw_cat = shutil.which("pw-cat")
+        self.pipewire = shutil.which("pipewire")
         self.stdbuf = shutil.which("stdbuf")
         self.stopping = Event()
         self.in_use = Event()
@@ -57,10 +59,45 @@ class PcMicrophone:
                 self.discard()
             self.stopping.wait(10)
 
+    def start_echo_filter(self, cleanup):
+        config = Path(__file__).resolve().with_name("pc_echo_cancel.conf")
+        if self.pipewire:
+            try:
+                process = subprocess.Popen([self.pipewire, "-c", str(config)], stdin=subprocess.DEVNULL)
+            except OSError as exc:
+                print(f"Filtre audio de Bob indisponible ({exc}).", flush=True)
+                return None
+            cleanup.callback(self.stop_echo_filter, process)
+            if not self.stopping.wait(0.25) and process.poll() is None:
+                return process
+        if not self.stopping.is_set():
+            print("Filtre audio de Bob indisponible. Le micro utilise le signal brut.", flush=True)
+        return None
+
+    @staticmethod
+    def stop_echo_filter(process):
+        with suppress(ProcessLookupError):
+            process.terminate()
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
     def publish(self):
+        with ExitStack() as cleanup:
+            echo_filter = self.start_echo_filter(cleanup)
+            if not self.stopping.is_set():
+                self.publish_source(echo_filter)
+
+    def publish_source(self, echo_filter):
         command = [self.pw_cat] if not self.stdbuf else [self.stdbuf, "-i0", self.pw_cat]
-        properties = ('{media.class=Audio/Source node.name=theeyes-microphone '
-                      'node.description="Bob (USB)" priority.session=1}')
+        if echo_filter is not None:
+            properties = ('{media.class=Audio/Source node.name=theeyes-microphone-raw '
+                          'node.description="Bob (USB, brut)" priority.session=0}')
+        else:
+            properties = ('{media.class=Audio/Source node.name=theeyes-microphone '
+                          'node.description="Bob (USB)" priority.session=1}')
         reader, writer = socket.socketpair()
         with reader, writer:
             writer.setblocking(False)
@@ -70,7 +107,7 @@ class PcMicrophone:
                 "--format", "s16", "--latency", "30ms", "--properties", properties, "-",
             ], stdin=reader) as source:
                 try:
-                    self.feed_source(reader, writer, source)
+                    self.feed_source(reader, writer, source, echo_filter)
                 finally:
                     # EOF also releases pw-cat if it is waiting for a full audio buffer.
                     writer.shutdown(socket.SHUT_WR)
@@ -79,13 +116,15 @@ class PcMicrophone:
                     except subprocess.TimeoutExpired:
                         source.kill()
 
-    def feed_source(self, reader, writer, source):
+    def feed_source(self, reader, writer, source, echo_filter):
         buffered_bytes = array("i", [0])
         last_buffered = 0
         last_read = 0.0
         silence = bytes(self.block_bytes)
         buffer_limit = 3 * self.block_bytes
         while source.poll() is None and not self.stopping.wait(0.005 if self.in_use.is_set() else 0.02):
+            if echo_filter is not None and echo_filter.poll() is not None:
+                return
             fcntl.ioctl(reader, FIONREAD, buffered_bytes)
             buffered = buffered_bytes[0]
             now = time.monotonic()

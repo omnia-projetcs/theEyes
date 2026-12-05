@@ -14,10 +14,15 @@ import av
 import numpy as np
 
 
+# Reduce acoustic coupling while Bob's microphone and speaker are used together.
+PC_DUPLEX_GAIN = 10 ** (-9 / 20)
+
+
 class PcSpeaker:
-    def __init__(self, rate, block_bytes):
+    def __init__(self, rate, block_bytes, microphone_in_use=None):
         self.rate = rate
         self.block_bytes = block_bytes
+        self.microphone_in_use = microphone_in_use
         pw_cat = shutil.which("pw-cat")
         stdbuf = shutil.which("stdbuf")
         self.command = [pw_cat] if pw_cat else []
@@ -125,12 +130,20 @@ class PcSpeaker:
         codec.options = {"block_size": str(self.block_bytes)}
         last_audio = time.monotonic()
         pending = bytearray()
+        microphone = self.microphone_in_use
+        gain = PC_DUPLEX_GAIN if microphone and microphone.is_set() else 1.0
         while samples is not None:
             now = time.monotonic()
             if self.audible(samples):
                 last_audio = now
             elif now - last_audio >= 1:
                 break
+            target_gain = PC_DUPLEX_GAIN if microphone and microphone.is_set() else 1.0
+            if target_gain != gain:
+                samples = (samples * np.linspace(gain, target_gain, len(samples))).astype(samples.dtype)
+                gain = target_gain
+            elif gain != 1.0:
+                samples = (samples * gain).astype(samples.dtype)
             frame = av.AudioFrame.from_ndarray(samples.reshape(1, -1), format="s16p", layout="mono")
             frame.sample_rate = self.rate
             for packet in codec.encode(frame):

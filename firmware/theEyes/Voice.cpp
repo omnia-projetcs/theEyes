@@ -172,7 +172,7 @@ void record(uint32_t now, bool retry = false) {
 }
 
 void finishRecording() {
-    // Drop a tap with no meaningful audio yet. The host can keep waiting.
+    // Discard very short recordings and retries that contain no speech.
     if (sampleCount < Audio::rate / 5 || (retryCapture && !heardSpeech)) {
         ready(millis());
         Serial.println("VOICE cancelled");
@@ -205,7 +205,7 @@ void sampleMicrophone(uint32_t now, bool tapped) {
         }
         const float mean = static_cast<float>(absoluteSum) / frames;
         sampleCount += frames;
-        // A knock from the finger that starts recording should not end the turn.
+        // Ignore the initial tap when detecting speech.
         if (sampleCount < Audio::rate * 15 / 100) {
             continue;
         }
@@ -572,7 +572,7 @@ float Voice::level(uint32_t now) {
         return -1;
     }
     const uint32_t elapsed = now - started;
-    // The sample visible on the avatar follows the PCM that is queued to the speaker.
+    // Animate the avatar from the PCM queued to the speaker.
     const size_t offset = std::min<size_t>(sampleCount, (elapsed > 68 ? elapsed - 68 : 0) * (Audio::rate / 1000));
     const size_t end = std::min(sampleCount, offset + Audio::blockFrames);
     int peak = 0;

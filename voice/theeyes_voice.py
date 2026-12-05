@@ -721,7 +721,7 @@ class LocalModels:
         samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
         if len(samples) < RATE // 5:
             return ""
-        # Remove low-frequency rumble and normalize against speech, not a single tap.
+        # Remove low-frequency rumble and estimate the speech level for normalization.
         padded = np.pad(samples, (80, 80), mode="edge")
         samples -= np.convolve(padded, np.full(161, 1 / 161, dtype=np.float32), mode="valid")
         level = np.percentile(np.abs(samples), 99)
@@ -956,8 +956,8 @@ def find_port(explicit):
 def serve(port, models, notifications=None):
     last_error = None
     # Keep the PipeWire nodes and their app links alive across USB reconnects.
-    with (contextlib.closing(PcSpeaker(RATE, MUSIC_BLOCK_BYTES)) as pc_speaker,
-          contextlib.closing(PcMicrophone(RATE)) as pc_microphone):
+    with (contextlib.closing(PcMicrophone(RATE)) as pc_microphone,
+          contextlib.closing(PcSpeaker(RATE, MUSIC_BLOCK_BYTES, pc_microphone.in_use)) as pc_speaker):
         while True:
             try:
                 path = find_port(port)
@@ -982,9 +982,9 @@ def main():
     parser.add_argument("--port", type=Path)
     parser.add_argument("--runtime", type=Path, default=RUNTIME)
     tests = parser.add_mutually_exclusive_group()
-    tests.add_argument("--self-test", action="store_true", help="Test des trois modèles avec une phrase synthétique")
-    tests.add_argument("--speaker-test", action="store_true", help="Lecture d’une phrase de test sur la carte")
-    tests.add_argument("--check-notifications", action="store_true", help="Teste les connexions IMAP et Discord sans la carte")
+    tests.add_argument("--self-test", action="store_true", help="Test all three models with a synthetic phrase")
+    tests.add_argument("--speaker-test", action="store_true", help="Play a test phrase on the device")
+    tests.add_argument("--check-notifications", action="store_true", help="Check the IMAP and Discord connections without the device")
     args = parser.parse_args()
     try:
         values = read_env(ROOT / ".env")

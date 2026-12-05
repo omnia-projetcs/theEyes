@@ -52,9 +52,25 @@ During playback, tap the screen or press **BOOT** to talk to Bob. Alarms also ta
 
 ## Use Bob as a PC microphone
 
-Flash the current firmware, connect Bob over USB, and run the voice service on Linux with PipeWire and `pw-cat`. Select **Bob (USB)** under **Input** in your sound settings or in the app that needs a microphone. The input is mono and can run alongside the **Bob (USB)** output.
+Connect Bob over USB and run the voice service on Linux with PipeWire and `pw-cat`. If your board needs USB microphone support, follow the [firmware flashing instructions](#build-and-flash) first. Select **Bob (USB)** under **Input** in your sound settings or in the app that needs a microphone. Select **Bob (USB)** under **Output** to use Bob's speaker at the same time. Both streams are mono.
 
 Bob sends microphone audio while an app is using the input. When Bob is idle, the listening animation shows that the microphone is active. Conversations, alarms, and local MP3 playback take priority. The PC input resumes automatically when Bob is available again.
+
+### Echo cancellation and noise reduction
+
+When PipeWire's WebRTC echo cancellation module is available, the voice service uses audio routed to the **Bob (USB)** output as the echo reference and reduces background noise on the microphone input. **Bob (USB, brut)** exposes the raw signal for comparison. If the filter cannot start, the **Bob (USB)** input provides the raw signal and the voice service logs the failure. [PipeWire echo cancellation](https://pipewire.pages.freedesktop.org/pipewire/page_module_echo_cancel.html)
+
+PC playback through Bob fades down by 9 dB while an app uses his microphone and returns to the previous level when capture stops.
+
+### Test microphone filtering
+
+Run the test from the project root with the voice service running and `pw-cat` and `pw-dump` available. Check that both microphone inputs appear in PipeWire and pause other audio on Bob. The test plays a seven-second signal through Bob's speaker and captures both inputs in memory.
+
+```bash
+.runtime/voice/venv/bin/python voice/test_pc_microphone.py
+```
+
+The test reports the reduction in speaker echo during playback and in room noise while the speaker is quiet. Both inputs hear the same playback at the reduced duplex volume, so the results measure the microphone filter's effect. One run on the V2 board measured a **10.5 dB** reduction in speaker echo and a **13.4 dB** reduction in background noise. Measurements vary with volume, placement, and room acoustics.
 
 ## Email and Discord notifications
 

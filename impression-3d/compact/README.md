@@ -1,25 +1,27 @@
-# Socle compact à clips pour Bob
+# Compact clip-in stand for Bob
 
-Ce socle reçoit le **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN V2** (Ø58 × 51,1 mm), avec son haut-parleur et son boîtier d’origine. L’écran est vertical à 90°, à 54 mm de la table. Le montage fait **84,8 mm de haut** sur une base de **72 × 65 mm**. Deux clips intégrés saisissent le cylindre. La façade amovible reçoit le cabochon Dophee Ø50 mm.
+This stand fits the **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN V2** (Ø58 × 51.1 mm) with its original speaker and enclosure. The display stands upright with its center 54 mm above the table. The assembled stand is **84.8 mm tall** with a **72 × 65 mm** footprint. Two built-in clips grip the cylindrical enclosure. The removable bezel holds a Ø50 mm Dophee glass cabochon.
 
-| Pièce | Dimensions dans le trancheur |
+| Part | Dimensions in the slicer |
 | --- | --- |
-| [Base avec clips](base-compact.stl) | 72 × 65 × 68 mm |
-| [Façade pour le cabochon](facade-compact.stl) | 61,6 × 80 × 5,2 mm |
-| [Gabarit des clips](gabarit-compact.stl) | 72 × 15,8 × 68 mm |
+| [Base with clips](base-compact.stl) | 72 × 65 × 68 mm |
+| [Cabochon bezel](facade-compact.stl) | 61.6 × 80 × 5.2 mm |
+| [Clip fit gauge](gabarit-compact.stl) | 72 × 15.8 × 68 mm |
 
-![Socle compact monté et berceau à clips](apercu-compact.png)
+![Assembled compact stand and clip-in cradle](apercu-compact.png)
 
-## Impression et montage
+## Printing and assembly
 
-1. Imprimer le gabarit en **PETG** dans l’orientation du STL, avec une buse de 0,4 mm, des couches de 0,2 mm et 5 parois. Il reproduit les clips du socle. Enfoncer le cylindre et vérifier que les deux bras reviennent en place. Imprimer ensuite le socle avec les mêmes réglages et 15 à 20 % de remplissage. Les trois pièces sont conçues pour une impression sans supports.
-2. Essayer le cabochon à sec dans le logement de Ø50,65 mm, face plate vers l’écran. Le fixer avec trois petits points de silicone neutre transparent sur l’épaulement et le laisser durcir selon la notice. Au dos de la bague, poser trois petites pastilles souples d’environ 1,2 mm, centrées à 27 mm de l’axe, en appui sur le cadre noir du Waveshare.
-3. Monter la façade sur la base avec **deux vis M3 × 14 mm à tête cylindrique ou bombée** (tête Ø6 mm maximum) et deux écrous M3. Présenter Bob par le haut, écran tourné vers le cabochon et port USB-C vers le bas. Descendre le boîtier à la verticale en appuyant sur ses bords jusqu’à ce que les clips reviennent en place. Pour le retirer, débrancher le câble, écarter les deux bras et soulever le boîtier.
-4. Brancher l’USB-C par l’encoche avant. La hauteur disponible sous la prise est d’environ **25 mm jusqu’à la table**. Une fiche droite courte convient si sa fiche et son départ de câble tiennent dans cette hauteur. Pour une fiche plus longue, prévoir un connecteur coudé qui fait partir le câble vers l’avant. **BOOT** (action) et **RESET** (redémarrage) restent accessibles sur le côté droit.
+1. Print the fit gauge in **PETG** in the supplied STL orientation with a 0.4 mm nozzle, 0.2 mm layers, and five perimeters. The gauge reproduces the stand's clips. Press the enclosure into the gauge and check that both arms spring back into place. Print the stand with the same settings and 15–20% infill. All three parts print without supports.
+2. Dry-fit the cabochon in the Ø50.65 mm recess with the flat side facing the display. Secure it with three small dots of clear, neutral-cure silicone on the ledge and follow the silicone manufacturer's curing instructions. Place three soft pads about 1.2 mm thick on the back of the ring, centered 27 mm from the axis. The pads rest against the original black rim of the Waveshare display.
+3. Attach the bezel to the base using **two M3 × 14 mm cap-head or button-head screws** with heads up to Ø6 mm and two M3 nuts. Insert Bob from above with the display facing the cabochon and the USB-C port pointing down. Press on the edges of the enclosure until the clips spring back into place. To remove Bob, unplug the cable, spread the two arms, and lift the enclosure.
+4. Connect USB-C through the front cutout. The port sits about **25 mm above the table**. A short straight plug works if the plug and cable bend fit within that clearance. For a longer plug, use a right-angle connector that routes the cable forward. **BOOT** triggers the usual action and **RESET** restarts Bob. Both buttons are accessible on the right side.
 
-## Ajustement
+## Fit and export
 
-Les STL et les dégagements ont été contrôlés numériquement. Le gabarit permet de valider la souplesse et le serrage avec le boîtier et le PETG réels. Si l’encliquetage est trop serré, augmenter `clip_throat` de 0,2 mm dans [le modèle OpenSCAD](socle-bob-compact.scad), puis réexporter le gabarit. Si le verre ne s’emboîte pas à sec, mesurer son diamètre et ajuster `glass_diameter`.
+The STL meshes and clearances were checked digitally. Use the gauge to check clip flexibility and grip with your enclosure and PETG. If the snap fit is too tight, increase `clip_throat` by 0.2 mm in the OpenSCAD model and export the gauge again. If the glass does not fit during the dry fit, measure its diameter and adjust `glass_diameter`. [OpenSCAD model](socle-bob-compact.scad)
+
+Run these commands from this directory to export the print-ready parts with OpenSCAD.
 
 ```bash
 openscad --export-format binstl -D 'part="base"' -o base-compact.stl socle-bob-compact.scad

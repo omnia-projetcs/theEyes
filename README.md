@@ -5,7 +5,7 @@ Bob is a voice assistant with an animated face on a round display. He speaks Eng
 ![Bob's round display animating the listening, thinking, and speaking states](docs/images/voice-animations.gif)
 
 - Tap the screen or press **BOOT** to talk to Bob. Press again to end the recording.
-- Ask Bob to play MP3s or set an alarm. On Linux, select **Bob (USB)** in PipeWire to play PC audio through Bob's speaker or use his microphones as an input. [PC microphone setup](firmware/README.md#use-bob-as-a-pc-microphone)
+- Ask Bob to play MP3s or set an alarm. On Linux, select **Bob (USB)** as your speaker and microphone. The microphone uses echo cancellation and noise reduction when PipeWire's WebRTC module is available. [PC audio setup and microphone test](firmware/README.md#use-bob-as-a-pc-microphone)
 - After one minute of inactivity, Bob displays the time in Paris. Seasonal effects and arcade demos appear while Bob is idle.
 - Enable voice alerts for new IMAP email and Discord messages. [Notification setup](firmware/README.md#email-and-discord-notifications)
 
@@ -56,10 +56,11 @@ Bob uses the **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN** kit, SKU **30685**, w
    ./start-daemon.sh
    ```
 
-The service looks for the board in `/dev/serial/by-id/`. If several boards are connected, specify Bob's port with `./start-daemon.sh --port /dev/ttyACM0`, substituting the correct path. MP3 playback requires FFmpeg, and the PipeWire output requires `pw-cat`. [Voice service usage and diagnostics](firmware/README.md#talk-to-bob)
+The service looks for the board in `/dev/serial/by-id/`. If several boards are connected, specify Bob's port with `./start-daemon.sh --port /dev/ttyACM0`, substituting the correct path. MP3 playback requires FFmpeg. Using Bob as a PC speaker or microphone requires PipeWire and `pw-cat`. [Voice service usage and diagnostics](firmware/README.md#talk-to-bob)
 
 ## Project layout
 
 - [firmware/theEyes](firmware/theEyes/) contains the Arduino sketch, display animations, drivers, and USB protocol.
-- [voice](voice/) contains the Python voice service, PipeWire output, and notifications.
+- [voice](voice/) contains the Python voice service, PipeWire input and output, microphone filtering and diagnostics, and notifications.
+- [3D printing guides](impression-3d/README.md) cover the upright stand and the [compact clip-in stand](impression-3d/compact/README.md).
 - [.visualizations/theeyes-avatar.html](.visualizations/theeyes-avatar.html) contains an interactive browser preview of the avatar.

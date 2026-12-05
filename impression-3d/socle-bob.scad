@@ -1,8 +1,8 @@
 // Bob - Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN (30685).
-// Select "base" or "facade" to export a part in its printing orientation.
-part = "assemblage"; // [assemblage, base, facade]
+// Select a part to export it in its print orientation.
+part = "assemblage"; // [assemblage:Assembly, base:Base, facade:Bezel]
 
-/* [Dimensions en mm] */
+/* [Dimensions in mm] */
 case_diameter = 58;
 case_depth = 51.1;
 cradle_diametral_clearance = 0.6;
