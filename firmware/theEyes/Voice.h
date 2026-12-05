@@ -1,0 +1,15 @@
+#pragma once
+
+#include <stdint.h>
+#include "Avatar.h"
+
+namespace Voice {
+void begin();
+bool runCommand(const char *command);
+bool active();
+bool alarmPending();
+bool alarmRinging();
+void tick(uint32_t now, bool tapped);
+Avatar::State state();
+float level(uint32_t now);
+}

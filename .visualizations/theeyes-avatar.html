@@ -1,0 +1,347 @@
+<div id="theeyes-avatar">
+  <div class="avatar-stage viz-dotted-background">
+    <div class="avatar-device" data-state="idle" aria-hidden="true">
+      <div class="avatar-screen">
+        <div class="avatar-dots"><span></span><span></span><span></span></div>
+        <div class="avatar-face">
+          <div class="avatar-eyes"><span></span><span></span></div>
+          <div class="avatar-mouth"></div>
+          <div class="avatar-voice"><span></span><span></span><span></span><span></span><span></span></div>
+        </div>
+        <div class="avatar-spark avatar-spark-left"></div>
+        <div class="avatar-spark avatar-spark-right"></div>
+      </div>
+    </div>
+  </div>
+  <div class="avatar-controls" role="group" aria-label="Avatar animations">
+    <button type="button" data-animation="idle" data-caption="Ready" aria-pressed="true">Idle</button>
+    <button type="button" data-animation="wake" data-caption="Hello!" aria-pressed="false">Wake</button>
+    <button type="button" data-animation="listen" data-caption="Listening" aria-pressed="false">Listen</button>
+    <button type="button" data-animation="think" data-caption="Thinking" aria-pressed="false">Think</button>
+    <button type="button" data-animation="speak" data-caption="Speaking" aria-pressed="false">Speak</button>
+    <button type="button" data-animation="music" data-caption="Playing music" aria-pressed="false">Music</button>
+    <button type="button" data-animation="work" data-caption="Working" aria-pressed="false">Work</button>
+    <button type="button" data-animation="success" data-caption="Done!" aria-pressed="false">Success</button>
+    <button type="button" data-animation="alarm" data-caption="Time’s up!" aria-pressed="false">Alarm</button>
+    <button type="button" data-animation="offline" data-caption="Offline" aria-pressed="false">Offline</button>
+    <button type="button" data-animation="sleep" data-caption="See you later" aria-pressed="false">Sleep</button>
+  </div>
+  <span class="avatar-announcement" role="status">Ready</span>
+</div>
+
+<style>
+  #theeyes-avatar {
+    --control-text: light-dark(#303d38, #e1ece6);
+    --control-hover: light-dark(#eaf2ed, #26342e);
+    --control-selected: light-dark(#234437, #c0ebd3);
+    --control-selected-text: light-dark(#fff, #163324);
+    display: grid;
+    gap: 12px;
+  }
+  #theeyes-avatar .avatar-stage {
+    display: grid;
+    place-items: center;
+    padding: 18px 0;
+    border-radius: 12px;
+  }
+  #theeyes-avatar .avatar-device {
+    --accent: #a0ead0;
+    --oval: #c5f8e3;
+    --gaze: none;
+    --openness: 1;
+    box-sizing: border-box;
+    width: min(270px, 85%);
+    aspect-ratio: 1;
+    padding: 9px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #465258, #181c20 42%, #0e1114 77%, #2d363b);
+    box-shadow: inset 0 0 0 1px #86969536, 0 10px 24px #02050840;
+  }
+  #theeyes-avatar .avatar-screen {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: 50%;
+    background: #000;
+  }
+  #theeyes-avatar .avatar-face {
+    position: absolute;
+    inset: 0;
+  }
+  #theeyes-avatar .avatar-eyes {
+    position: absolute;
+    inset: 30% 23% auto;
+    height: 33%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    transform: var(--gaze);
+  }
+  #theeyes-avatar .avatar-eyes span {
+    display: block;
+    width: 36%;
+    height: 100%;
+    border-radius: 50%;
+    transform: scaleY(var(--openness));
+    background: linear-gradient(155deg, #f3fff7, var(--oval) 78%);
+  }
+  #theeyes-avatar .avatar-mouth {
+    position: absolute;
+    top: 67%;
+    left: 50%;
+    width: 10%;
+    height: 6.5%;
+    box-sizing: border-box;
+    border-bottom: 2px solid var(--oval);
+    border-radius: 0 0 50% 50%;
+    transform: translateX(-50%);
+    visibility: hidden;
+  }
+  #theeyes-avatar .avatar-dots,
+  #theeyes-avatar .avatar-voice,
+  #theeyes-avatar .avatar-spark { visibility: hidden; }
+  #theeyes-avatar .avatar-dots,
+  #theeyes-avatar .avatar-voice {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  #theeyes-avatar .avatar-dots { top: 18%; right: 24%; }
+  #theeyes-avatar .avatar-dots span,
+  #theeyes-avatar .avatar-voice span {
+    width: 4px;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--accent);
+  }
+  #theeyes-avatar .avatar-voice {
+    top: 66%;
+    left: 50%;
+    height: 9%;
+    transform: translateX(-50%);
+  }
+  #theeyes-avatar .avatar-voice span { height: 28%; }
+  #theeyes-avatar .avatar-voice span:nth-child(even) { height: 57%; }
+  #theeyes-avatar .avatar-voice span:nth-child(3) { height: 87%; }
+  #theeyes-avatar .avatar-spark {
+    position: absolute;
+    width: 7%;
+    aspect-ratio: 1;
+    background: var(--accent);
+    clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+  }
+  #theeyes-avatar .avatar-spark-left { top: 57%; left: 12%; }
+  #theeyes-avatar .avatar-spark-right { top: 23%; right: 16%; }
+  #theeyes-avatar [data-state="listen"] {
+    --oval: #529dbb;
+    --gaze: translateY(-4%);
+  }
+  #theeyes-avatar [data-state="listen"] .avatar-eyes span {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(#a2c9d9, var(--oval));
+  }
+  #theeyes-avatar [data-state="listen"] .avatar-eyes span::after {
+    content: "";
+    position: absolute;
+    inset: 31% 0;
+    background: linear-gradient(transparent, #fff, transparent);
+  }
+  #theeyes-avatar [data-state="think"] {
+    --accent: #c4aaff;
+    --oval: #e2d5ff;
+    --gaze: translate(10%, -16%);
+    --openness: .88;
+  }
+  #theeyes-avatar [data-state="work"] {
+    --oval: #a9eeee;
+    --openness: .9;
+  }
+  #theeyes-avatar [data-state="music"] {
+    --accent: #e99752;
+    --oval: #ffe0a6;
+    --openness: .82;
+  }
+  #theeyes-avatar [data-state="success"] {
+    --accent: #e9f692;
+    --oval: #efffc9;
+    --openness: .76;
+  }
+  #theeyes-avatar [data-state="alarm"] {
+    --oval: #ffdfab;
+  }
+  #theeyes-avatar [data-state="offline"] {
+    --oval: #a0b7bc;
+    --openness: .68;
+    --gaze: translateY(10%);
+  }
+  #theeyes-avatar [data-state="sleep"] {
+    --oval: #8ab1a7;
+    --gaze: translateY(9%);
+    --openness: .09;
+  }
+  #theeyes-avatar :is([data-state="wake"], [data-state="success"], [data-state="alarm"]) .avatar-mouth,
+  #theeyes-avatar [data-state="think"] .avatar-dots,
+  #theeyes-avatar :is([data-state="speak"], [data-state="music"]) .avatar-voice,
+  #theeyes-avatar [data-state="success"] .avatar-spark { visibility: visible; }
+  #theeyes-avatar [data-state="alarm"] .avatar-mouth {
+    width: 6%;
+    border: 0;
+    border-radius: 50%;
+    background: var(--oval);
+  }
+  #theeyes-avatar [data-state="music"] .avatar-voice {
+    top: 63.5%;
+    height: 11%;
+  }
+  #theeyes-avatar .is-playing[data-state="idle"] .avatar-eyes span { animation: avatar-blink 1.1s ease-in-out; }
+  #theeyes-avatar .is-playing[data-state="wake"] .avatar-face { animation: avatar-wake .85s both; }
+  #theeyes-avatar .is-playing[data-state="listen"] .avatar-eyes span::after { animation: avatar-listen 1.3s linear infinite; }
+  #theeyes-avatar .is-playing[data-state="think"] .avatar-eyes { animation: avatar-look 1.8s ease-in-out infinite; }
+  #theeyes-avatar .is-playing[data-state="think"] .avatar-dots span { animation: avatar-dot .9s ease-in-out infinite; }
+  #theeyes-avatar .is-playing[data-state="speak"] .avatar-voice span { animation: avatar-wave .47s ease-in-out 5; }
+  #theeyes-avatar .is-playing[data-state="music"] .avatar-face { animation: avatar-sway 1.4s ease-in-out infinite; }
+  #theeyes-avatar .is-playing[data-state="music"] .avatar-voice span { animation: avatar-wave .47s ease-in-out infinite; }
+  #theeyes-avatar .is-playing[data-state="work"] .avatar-eyes { animation: avatar-nod 1.25s ease-in-out 2; }
+  #theeyes-avatar .is-playing[data-state="success"] .avatar-face { animation: avatar-hop .78s ease-in-out; }
+  #theeyes-avatar .is-playing[data-state="success"] .avatar-spark { animation: avatar-spark .72s ease-out both; }
+  #theeyes-avatar .is-playing[data-state="alarm"] .avatar-face { animation: avatar-shake .54s ease-in-out 3; }
+  #theeyes-avatar .is-playing[data-state="offline"] .avatar-eyes { animation: avatar-disconnect 1.12s ease-out; }
+  #theeyes-avatar .is-playing[data-state="sleep"] .avatar-eyes span { animation: avatar-close 1.5s ease-in-out both; }
+  #theeyes-avatar .is-playing :is(.avatar-dots, .avatar-voice) span:nth-child(2) { animation-delay: .12s; }
+  #theeyes-avatar .is-playing :is(.avatar-dots, .avatar-voice) span:nth-child(3),
+  #theeyes-avatar .is-playing[data-state="success"] .avatar-spark-right { animation-delay: .24s; }
+  #theeyes-avatar .is-playing .avatar-voice span:nth-child(4) { animation-delay: .06s; }
+  #theeyes-avatar .is-playing .avatar-voice span:nth-child(5) { animation-delay: .18s; }
+
+  @keyframes avatar-blink {
+    0%, 40%, 68%, 100% { transform: scaleY(1); }
+    53% { transform: scaleY(.1); }
+  }
+  @keyframes avatar-wake {
+    0% { opacity: .4; transform: translateY(8%) scale(.91, .3); }
+    55% { opacity: 1; transform: translateY(-4%) scale(.96, 1.05); }
+    82% { transform: translateY(1%) scale(1.02, .94); }
+    100% { transform: none; }
+  }
+  @keyframes avatar-listen {
+    from { transform: translateY(-182%); }
+    to { transform: translateY(182%); }
+  }
+  @keyframes avatar-sway {
+    0%, 50%, 100% { transform: none; }
+    25% { transform: translateX(2.5%) rotate(4deg); }
+    75% { transform: translateX(-2.5%) rotate(-4deg); }
+  }
+  @keyframes avatar-look {
+    0%, 100% { transform: translate(0, -12%); }
+    25% { transform: translate(-11%, -18%); }
+    75% { transform: translate(11%, -18%); }
+  }
+  @keyframes avatar-dot {
+    0%, 100% { opacity: .4; }
+    45% { opacity: 1; transform: translateY(-4px); }
+  }
+  @keyframes avatar-wave {
+    0%, 100% { transform: scaleY(.42); }
+    34% { transform: scaleY(1.3); }
+    58% { transform: scaleY(.68); }
+    79% { transform: scaleY(1.06); }
+  }
+  @keyframes avatar-nod {
+    0%, 100% { transform: none; }
+    50% { transform: translateY(13%) scaleY(.88); }
+  }
+  @keyframes avatar-hop {
+    20% { transform: translateY(3%) scaleY(.94); }
+    55% { transform: translateY(-10%) rotate(-4deg); }
+    82% { transform: translateY(1%) scaleY(.96); }
+  }
+  @keyframes avatar-spark {
+    0%, 18% { opacity: 0; transform: scale(.15) rotate(-35deg); }
+    65% { opacity: 1; transform: scale(1.25) rotate(18deg); }
+    100% { opacity: .85; transform: scale(1); }
+  }
+  @keyframes avatar-shake {
+    0%, 100% { transform: none; }
+    25% { transform: translateY(-3%) rotate(-7deg); }
+    75% { transform: translateY(-3%) rotate(7deg); }
+  }
+  @keyframes avatar-disconnect {
+    0%, 28%, 48%, 100% { opacity: 1; }
+    16%, 38% { opacity: .45; }
+  }
+  @keyframes avatar-close {
+    0% { transform: scaleY(1); }
+    55% { transform: scaleY(.26); }
+    73% { transform: scaleY(.37); }
+    100% { transform: scaleY(var(--openness)); }
+  }
+
+  #theeyes-avatar .avatar-controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    max-width: 520px;
+    margin-inline: auto;
+  }
+  #theeyes-avatar .avatar-controls button {
+    appearance: none;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 18px;
+    background: transparent;
+    color: var(--control-text);
+    font: 500 13px/1.25 system-ui, sans-serif;
+    white-space: nowrap;
+  }
+  #theeyes-avatar .avatar-controls button:hover { background: var(--control-hover); }
+  #theeyes-avatar .avatar-controls button[aria-pressed="true"] {
+    background: var(--control-selected);
+    color: var(--control-selected-text);
+  }
+  #theeyes-avatar .avatar-announcement {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  @media (pointer: coarse) {
+    #theeyes-avatar .avatar-controls button { min-height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #theeyes-avatar .avatar-device.is-playing *,
+    #theeyes-avatar .is-playing[data-state="listen"] .avatar-eyes span::after { animation: none; }
+  }
+</style>
+
+<script>
+  (() => {
+    const root = document.getElementById('theeyes-avatar');
+    const device = root.querySelector('.avatar-device');
+    const announcement = root.querySelector('.avatar-announcement');
+    const buttons = root.querySelectorAll('button[data-animation]');
+
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        device.classList.remove('is-playing');
+        device.dataset.state = button.dataset.animation;
+        announcement.textContent = button.dataset.caption;
+        for (const option of buttons) {
+          option.setAttribute('aria-pressed', String(option === button));
+        }
+
+        // Resolve styles with motion disabled so selecting the same state replays it.
+        void device.offsetWidth;
+        device.classList.add('is-playing');
+      });
+    }
+  })();
+</script>
