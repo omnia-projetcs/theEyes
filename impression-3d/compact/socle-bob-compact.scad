@@ -37,11 +37,11 @@ mount_depth = 7;
 screw_clearance = 3.4;
 
 assert(radius - clip_tip >= 0.8 && radius - clip_tip <= 2.4,
-       "Régler clip_throat pour une ouverture inférieure de 1,6 à 4,8 mm au boîtier");
-assert(case_depth >= clip_front + clip_width + 4, "Boîtier avec haut-parleur requis");
-assert(screen_axis_height - radius >= 24, "Dégagement USB insuffisant");
+       "Set clip_throat to 1.6 to 4.8 mm less than the enclosure diameter");
+assert(case_depth >= clip_front + clip_width + 4, "The speaker enclosure is required");
+assert(screen_axis_height - radius >= 24, "Insufficient USB-C clearance");
 assert(glass_diameter >= view_diameter + 1 && pocket_diameter <= ring_diameter - 4,
-       "Diamètre hors de la plage de la bague");
+       "Glass diameter is outside the bezel's supported range");
 
 module rounded_rect(w, h, r) {
     hull() for (x = [-w/2+r, w/2-r], y = [-h/2+r, h/2-r])
@@ -196,5 +196,5 @@ if (part == "base") {
     color("#8EA7AB") in_front() facade();
     mock_hardware();
 } else {
-    assert(false, str("Pièce inconnue : ", part));
+    assert(false, str("Unknown part ", part));
 }

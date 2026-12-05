@@ -62,5 +62,5 @@ The service looks for the board in `/dev/serial/by-id/`. If several boards are c
 
 - [firmware/theEyes](firmware/theEyes/) contains the Arduino sketch, display animations, drivers, and USB protocol.
 - [voice](voice/) contains the Python voice service, PipeWire input and output, microphone filtering and diagnostics, and notifications.
-- [3D printing guides](impression-3d/README.md) cover the upright stand and the [compact clip-in stand](impression-3d/compact/README.md).
+- [3D printing guides](impression-3d/README.md) cover the compact clip-in stand and the spherical enclosure with rear USB-C routing.
 - [.visualizations/theeyes-avatar.html](.visualizations/theeyes-avatar.html) contains an interactive browser preview of the avatar.
