@@ -21,6 +21,7 @@ constexpr size_t maxRecording = Audio::rate * 10;
 constexpr uint32_t speechStartTimeout = 4500;
 constexpr uint32_t speechEndSilence = 950;
 constexpr size_t packetBytes = 512;
+constexpr uint32_t pcMicLeaseMs = 1800;
 constexpr time_t alarmLateLimit = 120;
 constexpr time_t maxAlarmAhead = 48 * 60 * 60;
 constexpr uint32_t alarmDuration = 45000;
@@ -49,6 +50,11 @@ bool notificationPlayback = false;
 bool heardSpeech = false;
 bool retryCapture = false;
 float roomNoise = 28;
+bool pcMicRequested = false;
+bool pcMicStreaming = false;
+uint32_t pcMicRenewed = 0;
+int16_t pcMicBlock[Audio::blockFrames];
+size_t pcMicFrames = 0;
 
 void enter(Phase next, uint32_t now) {
     phase = next;
@@ -134,6 +140,7 @@ bool alarmCommand(const char *request) {
 }
 
 void startSession() {
+    pcMicRequested = false;
     if (!audio) {
         audio = static_cast<int16_t *>(heap_caps_malloc(maxPlayback * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     }
@@ -149,6 +156,7 @@ void startSession() {
     Serial.printf("VOICE ready %s %lu\n", Audio::revision(), static_cast<unsigned long>(Audio::rate));
     Serial.println("VOICE features notifications");
     Serial.println("VOICE features pc-speaker");
+    Serial.println("VOICE features pc-microphone");
 }
 
 void record(uint32_t now, bool retry = false) {
@@ -215,6 +223,46 @@ void sampleMicrophone(uint32_t now, bool tapped) {
         || (heardSpeech && now - lastSpeech >= speechEndSilence)
         || (!heardSpeech && now - started >= speechStartTimeout)) {
         finishRecording();
+    }
+}
+
+void streamPcMicrophone(uint32_t now) {
+    if (now - pcMicRenewed >= pcMicLeaseMs) {
+        pcMicRequested = false;
+    }
+    const bool streaming = pcMicRequested && (phase == Phase::Ready || (phase == Phase::Music && liveMusic));
+    if (streaming != pcMicStreaming) {
+        pcMicStreaming = streaming;
+        pcMicFrames = 0;
+        if (streaming) {
+            Audio::discardInput();
+        }
+    }
+    if (!streaming) {
+        return;
+    }
+
+    constexpr char prefix[] = "MIC ";
+    constexpr size_t prefixBytes = sizeof(prefix) - 1;
+    constexpr size_t encodedBytes = ((sizeof(pcMicBlock) + 2) / 3) * 4;
+    uint8_t line[prefixBytes + encodedBytes + 1];
+    std::memcpy(line, prefix, prefixBytes);
+    for (unsigned block = 0; block < 3; ++block) {
+        pcMicFrames += Audio::read(pcMicBlock + pcMicFrames, Audio::blockFrames - pcMicFrames);
+        if (pcMicFrames != Audio::blockFrames) {
+            break;
+        }
+        pcMicFrames = 0;
+        // Leave headroom for command acknowledgements and skip old audio if the PC stalls.
+        if (Serial.availableForWrite() < static_cast<int>(sizeof(line) + packetBytes)) {
+            continue;
+        }
+        size_t length = 0;
+        if (mbedtls_base64_encode(line + prefixBytes, encodedBytes + 1, &length,
+                                 reinterpret_cast<const uint8_t *>(pcMicBlock), sizeof(pcMicBlock)) == 0) {
+            line[prefixBytes + length] = '\n';
+            Serial.write(line, prefixBytes + length + 1);
+        }
     }
 }
 
@@ -350,12 +398,23 @@ bool Voice::runCommand(const char *command) {
     if (std::strcmp(request, "on") == 0) {
         startSession();
     } else if (std::strcmp(request, "off") == 0) {
+        pcMicRequested = false;
         if (phase == Phase::Ringing) {
             resumeVoice = false;
         } else {
             Audio::stopPlayback();
             enter(Phase::Demo, millis());
         }
+    } else if (std::strcmp(request, "mic on") == 0) {
+        if (active()) {
+            pcMicRequested = true;
+            pcMicRenewed = millis();
+            if (phase == Phase::Ready) {
+                lastActivity = pcMicRenewed;
+            }
+        }
+    } else if (std::strcmp(request, "mic off") == 0) {
+        pcMicRequested = false;
     } else if (std::strcmp(request, "ping") == 0) {
         if (active()) {
             lastActivity = millis();
@@ -489,10 +548,12 @@ void Voice::tick(uint32_t now, bool tapped) {
             }
             break;
     }
+    streamPcMicrophone(now);
 }
 
 Avatar::State Voice::state() {
     switch (phase) {
+        case Phase::Ready: return pcMicStreaming ? Avatar::State::Listen : Avatar::State::Idle;
         case Phase::Recording: return Avatar::State::Listen;
         case Phase::Waiting: return Avatar::State::Think;
         case Phase::Receiving: return notificationPlayback ? Avatar::State::Notification : Avatar::State::Think;

@@ -24,13 +24,13 @@ After five minutes of inactivity, Bob shows the space demo for one minute and re
 
 ## Talk to Bob
 
-Keep the device connected over USB. With the voice service running on the PC, tap the screen and ask your question in French. Pause briefly when you finish, or tap again to stop recording. After an error, Bob reopens the microphone so you can repeat yourself.
+Keep the device connected over USB. With the voice service running on the PC, tap the screen and ask your question in English, or in French if you set `BOB_LANGUAGE=french` in `.env`. Pause briefly when you finish, or tap again to stop recording. After an error, Bob reopens the microphone so you can repeat yourself.
 
 When Bob is on, the side **BOOT** button does the same thing as tapping the screen. Use it to start or stop recording, interrupt playback, dismiss an alarm, or cycle through the animations in demo mode. [Waveshare board documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.85C#onboard-resources)
 
-Say “Musique” or “Mets de la musique” to shuffle MP3s from `/home/nico/Musique` and its subdirectories. Tap the screen to stop the music and open the microphone. The PC uses FFmpeg to read the files and sends compressed audio over USB for Bob to decode and play.
+Say “Play some music” in English or “Mets de la musique” in French to shuffle MP3s from `/home/nico/Musique` and its subdirectories. Tap the screen to stop the music and open the microphone. The PC uses FFmpeg to read the files and sends compressed audio over USB for Bob to decode and play.
 
-Say “Mets une alarme à sept heures trente”, “Réveille-moi demain à huit heures”, or simply “À minuit”. Bob confirms the alarm in Paris time. If the time has passed, Bob picks the next occurrence. Setting an alarm replaces the previous one. A small bell below the clock shows when an alarm is set. Say “Annule l’alarme” or “Supprime la sonnerie” to cancel the alarm and remove the bell. When the alarm rings, the bell swings. Tap anywhere on the screen to silence it. The alarm stops automatically after 45 seconds.
+Say “Set an alarm for seven thirty”, “Wake me up tomorrow at eight”, or “At midnight”. In French, say “Mets une alarme à sept heures trente”, “Réveille-moi demain à huit heures”, or “À minuit”. Bob confirms the alarm in Paris time. If you give only a time, Bob picks the next occurrence. Setting an alarm replaces the previous one. A small bell below the clock shows when an alarm is set. Say “Cancel the alarm” or “Annule l’alarme” to cancel the alarm and remove the bell. When the alarm rings, the bell swings. Tap anywhere on the screen to silence it. The alarm stops automatically after 45 seconds.
 
 If Bob runs under systemd, check the service with `systemctl --user status theeyes-voice.service`. To start it in a terminal, run the following command from the project root.
 
@@ -38,7 +38,7 @@ If Bob runs under systemd, check the service with `systemctl --user status theey
 ./start-daemon.sh
 ```
 
-The service loads model files from `.runtime/voice`. Whisper Large v3 Turbo transcribes speech, llama.cpp runs Qwen to generate the response, and Piper reads it in Tom's French voice. On the project PC, `start-daemon.sh` loads CUDA libraries for Whisper from `.runtime/voice/cuda`. When the service detects the NVIDIA GPU through Vulkan, Qwen runs with `.runtime/voice/llama-vulkan/llama-server`. Both models can also run on the CPU. [Faster Whisper](https://github.com/SYSTRAN/faster-whisper#gpu) · [llama.cpp Vulkan](https://github.com/ggml-org/llama.cpp/releases/tag/b12995)
+The service loads model files from `.runtime/voice`. Whisper Large v3 Turbo transcribes speech, llama.cpp runs Qwen to generate the response, and Piper reads it in the configured language. On the project PC, `start-daemon.sh` loads CUDA libraries for Whisper from `.runtime/voice/cuda`. When the service detects the NVIDIA GPU through Vulkan, Qwen runs with `.runtime/voice/llama-vulkan/llama-server`. Both models can also run on the CPU. [Faster Whisper](https://github.com/SYSTRAN/faster-whisper#gpu) · [llama.cpp Vulkan](https://github.com/ggml-org/llama.cpp/releases/tag/b12995)
 
 The llama.cpp server listens on `127.0.0.1`. Conversation history stays in memory for the session.
 
@@ -49,6 +49,12 @@ Use `--self-test` to check all three models with a synthetic phrase and `--speak
 On Linux with PipeWire and `pw-cat`, connect Bob over USB and start the voice service. With the current firmware, **Bob (USB)** appears in the PC's sound settings. Select it to route audio from a browser, media player, or another application. The PC controls the volume and Bob plays the audio in mono.
 
 During playback, tap the screen or press **BOOT** to talk to Bob. Alarms also take priority over PC audio. Playback resumes when Bob is available if the application is still playing.
+
+## Use Bob as a PC microphone
+
+Flash the current firmware, connect Bob over USB, and run the voice service on Linux with PipeWire and `pw-cat`. Select **Bob (USB)** under **Input** in your sound settings or in the app that needs a microphone. The input is mono and can run alongside the **Bob (USB)** output.
+
+Bob sends microphone audio while an app is using the input. When Bob is idle, the listening animation shows that the microphone is active. Conversations, alarms, and local MP3 playback take priority. The PC input resumes automatically when Bob is available again.
 
 ## Email and Discord notifications
 

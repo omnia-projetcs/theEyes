@@ -1,11 +1,11 @@
 # theEyes — Bob
 
-Bob is a French-speaking voice assistant with an animated face on a round display. The Waveshare board handles the screen, microphones, and speaker. A Python service on a Linux PC receives audio over USB, transcribes it with Whisper, generates a response with Qwen, and reads it aloud with Piper.
+Bob is a voice assistant with an animated face on a round display. He speaks English by default and can be configured to speak French. The Waveshare board handles the screen, microphones, and speaker. A Python service on a Linux PC receives audio over USB, transcribes it with Whisper, generates a response with Qwen, and reads it aloud with Piper.
 
 ![Bob's round display animating the listening, thinking, and speaking states](docs/images/voice-animations.gif)
 
 - Tap the screen or press **BOOT** to talk to Bob. Press again to end the recording.
-- Ask Bob to play MP3s or set an alarm. On Linux, use the **Bob (USB)** PipeWire output to play PC audio through the speaker.
+- Ask Bob to play MP3s or set an alarm. On Linux, select **Bob (USB)** in PipeWire to play PC audio through Bob's speaker or use his microphones as an input. [PC microphone setup](firmware/README.md#use-bob-as-a-pc-microphone)
 - After one minute of inactivity, Bob displays the time in Paris. Seasonal effects and arcade demos appear while Bob is idle.
 - Enable voice alerts for new IMAP email and Discord messages. [Notification setup](firmware/README.md#email-and-discord-notifications)
 
@@ -44,10 +44,13 @@ Bob uses the **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN** kit, SKU **30685**, w
    | --- | --- |
    | `models/whisper-large-v3-turbo/` | Whisper model in CTranslate2 format |
    | `models/qwen3-4b-instruct-q4_k_m.gguf` | Qwen model for llama.cpp |
-   | `models/piper/fr_FR-tom-medium.onnx` and `models/piper/fr_FR-tom-medium.onnx.json` | Tom's French voice for Piper |
+   | `models/piper/en_US-lessac-medium.onnx` and `models/piper/en_US-lessac-medium.onnx.json` | Default [English Piper voice](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/en/en_US/lessac/medium) |
+   | `models/piper/fr_FR-tom-medium.onnx` and `models/piper/fr_FR-tom-medium.onnx.json` | [French Piper voice](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/fr/fr_FR/tom/medium) for `BOB_LANGUAGE=french` |
    | `llama/llama-server` | CPU build of the llama.cpp server |
 
-4. Connect Bob over USB and start the service.
+4. To use French, set `BOB_LANGUAGE=french` in `.env` at the project root. For a new installation, copy `.env.example` to `.env` first. The environment variable takes precedence over the file. Install the two Piper files for the language you selected.
+
+5. Connect Bob over USB and start the service.
 
    ```bash
    ./start-daemon.sh

@@ -160,8 +160,7 @@ class Discord:
         return Cursor(newest), count
 
 
-def configure(path):
-    values = read_env(path)
+def configure(values):
     sources = []
     problems = []
 
@@ -268,10 +267,16 @@ class Notifications:
                            ((count, source) for source, count in pending.items()))
 
 
-def announcement(pending):
+def announcement(pending, language="fr"):
     emails = sum(count for source, count in pending.items() if source.startswith("imap:"))
     messages = sum(count for source, count in pending.items() if source.startswith("discord:"))
     parts = []
+    if language == "en":
+        if emails:
+            parts.append("one new email" if emails == 1 else f"{emails} new emails")
+        if messages:
+            parts.append("one new Discord message" if messages == 1 else f"{messages} new Discord messages")
+        return "You have " + " and ".join(parts) + "."
     if emails:
         parts.append("un nouveau mail" if emails == 1 else f"{emails} nouveaux mails")
     if messages:

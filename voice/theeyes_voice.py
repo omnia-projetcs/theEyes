@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local French voice service for Bob over USB."""
+"""Local voice service for Bob over USB."""
 
 import argparse
 import base64
@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import random
 import re
+import select
 import signal
 import socket
 import sqlite3
@@ -37,7 +38,9 @@ import serial
 from faster_whisper import WhisperModel
 from piper import PiperVoice
 
-from notifications import NotificationError, Notifications, announcement, configure
+from language import ASSISTANT_NAME, DEFAULT_LANGUAGE, LANGUAGES
+from notifications import NotificationError, Notifications, announcement, configure, read_env
+from pc_microphone import PcMicrophone
 from pc_speaker import PcSpeaker
 
 onnxruntime.disable_telemetry_events()
@@ -50,19 +53,16 @@ MUSIC_BLOCK_BYTES = 512
 USB_AUDIO_BATCH_BYTES = 4096
 MAX_RECORDING = 10 * RATE
 MAX_PLAYBACK = 22 * RATE
-ASSISTANT_NAME = "Bob"
+USB_LINE_LIMIT = 1024
+PC_MIC_PCM_BYTES = RATE * 2 // 50
 MUSIC_DIR = Path("/home/nico/Musique")
-VOICE_MODEL = "fr_FR-tom-medium.onnx"
 ASR_MODEL = "whisper-large-v3-turbo"
-ASR_HOTWORDS = "À minuit, à midi, un réveil, une alarme"
-MISUNDERSTOOD_REPLY = "Je n’ai pas compris ta demande."
 PARIS = ZoneInfo("Europe/Paris")
 ALARM_MENTION = re.compile(
     r"\b(?:alarmes?|reveils?|sonneries?|reveill(?:e|er|ez) moi|"
     r"(?:me|te|le|la|nous|vous) reveill(?:e|er|era|erai))\b"
 )
-ASK_ALARM_TIME = "À quelle heure veux-tu régler l’alarme ? Dis par exemple « à sept heures trente »."
-ASK_ALARM_COMMAND = "Dis par exemple « Mets une alarme à sept heures trente » ou « Annule l’alarme »."
+ENGLISH_ALARM_MENTION = re.compile(r"\b(?:alarms?|wake (?:me|us) up)\b")
 FRENCH_NUMBERS = {
     name: value for value, name in enumerate(
         "zero un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize".split()
@@ -70,16 +70,13 @@ FRENCH_NUMBERS = {
 }
 FRENCH_NUMBERS["une"] = 1
 FRENCH_TENS = {"dix": 10, "vingt": 20, "trente": 30, "quarante": 40, "cinquante": 50}
-
-SYSTEM_PROMPT = (
-    f"Tu es {ASSISTANT_NAME}, un petit assistant vocal. Réponds naturellement en français. "
-    "Pour une question simple, réponds en une phrase. Limite-toi à deux phrases courtes. "
-    "Tes réponses seront lues à voix haute. Utilise du texte brut et évite les listes, "
-    "les symboles décoratifs et le Markdown. Si tu ignores une réponse, dis-le. "
-    "Tu réponds aux questions de conversation. Toute action sur un appareil est gérée hors de cette conversation. "
-    "N’affirme jamais avoir exécuté ou planifié une action. "
-    f"Si la demande est incompréhensible ou commande une action inconnue, réponds exactement « {MISUNDERSTOOD_REPLY} »"
-)
+ENGLISH_NUMBERS = {
+    name: value for value, name in enumerate(
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+        "fifteen sixteen seventeen eighteen nineteen".split()
+    )
+}
+ENGLISH_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50}
 
 
 class LinkError(RuntimeError):
@@ -107,11 +104,18 @@ class AlarmRinging(Exception):
 
 
 class Device:
-    def __init__(self, path):
+    def __init__(self, path, pc_microphone=None):
         self.port = serial.Serial(str(path), 115200, timeout=0.08, write_timeout=2, exclusive=True)
+        self.received = bytearray()
         self.music_underruns = 0
+        self.pc_microphone = pc_microphone
+        self.pc_microphone_supported = False
+        self.pc_microphone_requested = False
+        self.pc_microphone_renew_at = 0
 
     def close(self):
+        if self.pc_microphone is not None:
+            self.pc_microphone.discard()
         self.port.close()
 
     def send(self, command):
@@ -125,20 +129,55 @@ class Device:
             if offset + 64 < len(data):
                 time.sleep(0.001)
 
+    def update_pc_microphone(self):
+        if not self.pc_microphone_supported:
+            return
+        now = time.monotonic()
+        requested = self.pc_microphone.in_use.is_set()
+        if requested and (not self.pc_microphone_requested or now >= self.pc_microphone_renew_at):
+            self.send("\nvoice mic on")
+            self.pc_microphone_renew_at = now + 0.6
+        elif not requested and self.pc_microphone_requested:
+            self.send("\nvoice mic off")
+        self.pc_microphone_requested = requested
+
+    def read_usb(self, timeout):
+        try:
+            if not select.select([self.port], [], [], timeout)[0]:
+                return b""
+            available = self.port.in_waiting
+        except OSError as exc:
+            raise serial.SerialException(f"Lecture du port USB impossible ({exc})") from exc
+        return self.port.read(max(1, min(8192, available)))
+
     def line(self, timeout=0.4):
         deadline = time.monotonic() + timeout
-        line = bytearray()
-        while time.monotonic() < deadline:
-            chunk = self.port.readline(256)
-            if chunk:
-                line.extend(chunk)
-                if line.endswith(b"\n"):
-                    return line.decode("ascii", errors="replace").strip()
-                if len(line) > 1024:
-                    raise LinkError("Ligne USB trop longue")
-        if line:
-            raise LinkError("Ligne USB interrompue")
-        return ""
+        while True:
+            self.update_pc_microphone()
+            end = self.received.find(b"\n")
+            if end >= USB_LINE_LIMIT or (end < 0 and len(self.received) >= USB_LINE_LIMIT):
+                del self.received[:end + 1 if end >= 0 else len(self.received)]
+                raise LinkError("Ligne USB trop longue")
+            if end >= 0:
+                line = bytes(self.received[:end]).rstrip(b"\r")
+                del self.received[:end + 1]
+                if line.startswith(b"MIC "):
+                    if self.pc_microphone_requested:
+                        try:
+                            pcm = base64.b64decode(line[4:], validate=True)
+                        except binascii.Error:
+                            continue
+                        if len(pcm) == PC_MIC_PCM_BYTES:
+                            self.pc_microphone.push(pcm)
+                    continue
+                if line == b"VOICE features pc-microphone" and self.pc_microphone is not None:
+                    self.pc_microphone_supported = True
+                    self.pc_microphone.start()
+                return line.decode("ascii", errors="replace").strip()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return ""
+            self.received.extend(self.read_usb(min(0.08, remaining)))
 
     def wait(self, expected, timeout=3):
         deadline = time.monotonic() + timeout
@@ -179,6 +218,7 @@ class Device:
         raise LinkTimeout(f"Aucune confirmation USB pour {expected}")
 
     def activate(self):
+        self.received.clear()
         self.port.reset_input_buffer()
         diagnostic = ""
         for _ in range(3):
@@ -220,7 +260,9 @@ class Device:
         if not (0 < samples <= MAX_RECORDING):
             raise LinkError("Taille d’enregistrement USB invalide")
         length = samples * 2
-        audio = bytearray()
+        buffered = min(length, len(self.received))
+        audio = self.received[:buffered]
+        del self.received[:buffered]
         deadline = time.monotonic() + 8
         while len(audio) < length and time.monotonic() < deadline:
             audio.extend(self.port.read(min(8192, length - len(audio))))
@@ -337,8 +379,14 @@ def normalized_words(text):
     return re.sub(r"[^a-z0-9]+", " ", "".join(c for c in normalized if not unicodedata.combining(c))).strip()
 
 
-def wants_music(transcription):
+def wants_music(transcription, language="fr"):
     words = normalized_words(transcription)
+    if language == "en":
+        return bool(re.fullmatch(
+            r"(?:bob )?(?:please )?(?:(?:can you |could you )?(?:play|shuffle|put on) "
+            r"(?:me )?(?:(?:some|the|my) )?)?(?:music|mp3s?)(?: please)?",
+            words,
+        ))
     if re.fullmatch(r"(?:bob )?(?:(?:(?:de la|la|une) )?musique|mp3|les mp3)(?: s il te plait)?", words):
         return True
     return bool(re.search(
@@ -348,16 +396,36 @@ def wants_music(transcription):
     ))
 
 
-def alarm_words(text):
+def alarm_words(text, language="fr"):
     text = re.sub(r"(?<=\d)\s*:\s*(?=\d)", " h ", text)
     words = re.sub(r"(?<=\d)h(?=\d| |$)", " h ", normalized_words(text))
+    if language == "en":
+        return re.sub(r"(?<=\d)(?=[ap] ?m\b)", " ", words)
     # Whisper can split or misread the short clock word when it is said on its own.
     words = re.sub(r"\b(?:mi nuit|minui|minivi|minibi)\b", "minuit", words)
     words = re.sub(r"\baminibi\b", "a minuit", words)
     return " ".join(words.split())
 
 
-def alarm_request(words):
+def english_alarm_request(words):
+    words = re.sub(r"^(?:bob )?(?:please )?(?:(?:can|could|would) you )?(?:please )?", "", words)
+    words = re.sub(r" (?:please|thanks|thank you)$", "", words)
+    if re.fullmatch(r"(?:cancel|delete|remove|clear) (?:(?:the|my|all) )?alarms?", words):
+        return "cancel", ""
+    command = re.fullmatch(
+        r"(?:(?:(?:set|schedule|create) )?(?:(?:an|the|my) )?alarm|wake (?:me|us) up)(?: (.+))?",
+        words,
+    )
+    if command:
+        return "set", command[1] or ""
+    if ENGLISH_ALARM_MENTION.search(words):
+        return "clarify", ""
+    return None, words
+
+
+def alarm_request(words, language="fr"):
+    if language == "en":
+        return english_alarm_request(words)
     words = re.sub(
         r"^(?:bob )?(?:oui )?(?:s il te plait )?"
         r"(?:(?:est ce que tu (?:peux|pourrais)|peux tu|tu peux|pourrais tu|tu pourrais|"
@@ -385,20 +453,71 @@ def alarm_request(words):
     return None, words
 
 
-def french_number(words):
+def clock_number(words, numbers, tens_values):
     if re.fullmatch(r"[0-9]{1,2}", words):
         return int(words)
-    if words in FRENCH_NUMBERS:
-        return FRENCH_NUMBERS[words]
+    if words in numbers:
+        return numbers[words]
     tens, _, rest = words.partition(" ")
-    if tens in FRENCH_TENS:
-        unit = FRENCH_NUMBERS.get(rest.removeprefix("et "), -1) if rest else 0
+    if tens in tens_values:
+        unit = numbers.get(rest, -1) if rest else 0
         if 0 <= unit <= 9:
-            return FRENCH_TENS[tens] + unit
+            return tens_values[tens] + unit
     return -1
 
 
-def alarm_time(words, now):
+def french_number(words):
+    return clock_number(words.replace(" et ", " ", 1), FRENCH_NUMBERS, FRENCH_TENS)
+
+
+def english_clock(words):
+    if words == "midnight":
+        return 0, 0
+    if words == "noon":
+        return 12, 0
+    words = words.removesuffix(" o clock")
+    if (hour := clock_number(words, ENGLISH_NUMBERS, ENGLISH_TENS)) >= 0:
+        return hour, 0
+    tokens = words.split()
+    for split in (2, 1):
+        if split >= len(tokens):
+            continue
+        hour = clock_number(" ".join(tokens[:split]), ENGLISH_NUMBERS, ENGLISH_TENS)
+        minute = clock_number(" ".join(tokens[split:]).removeprefix("h ").removeprefix("oh "),
+                              ENGLISH_NUMBERS, ENGLISH_TENS)
+        if 0 <= hour < 24 and 0 <= minute < 60:
+            return hour, minute
+    return -1, -1
+
+
+def english_alarm_time(words, now):
+    day = re.search(r"\b(today|tomorrow|tonight|this morning|this afternoon|this evening)\b", words)
+    if day:
+        words = " ".join((words[:day.start()] + words[day.end():]).split())
+    words = re.sub(r"^(?:(?:for|at) )+", "", words)
+    period = re.search(r" (a ?m|p ?m|in the morning|in the afternoon|in the evening|at night)$", words)
+    clock = words[:period.start()] if period else words
+    hour, minute = english_clock(clock)
+    day_name = day[1] if day else None
+    if period and re.fullmatch(r"[ap] ?m", period[1]) and not 1 <= hour <= 12:
+        return None
+    meridiem = period[1] if period else day_name
+    if clock not in ("noon", "midnight") and 1 <= hour <= 12:
+        if meridiem in ("this morning", "in the morning", "am", "a m"):
+            hour %= 12
+        elif meridiem in ("this afternoon", "in the afternoon", "this evening", "in the evening",
+                          "tonight", "at night", "pm", "p m"):
+            hour = hour % 12 + 12
+    if day_name:
+        days = (1,) if day_name == "tomorrow" or (hour == 0 and day_name in ("tonight", "this evening")) else (0,)
+    else:
+        days = (0, 1)
+    return next_alarm_time(hour, minute, days, now)
+
+
+def alarm_time(words, now, language="fr"):
+    if language == "en":
+        return english_alarm_time(words, now)
     day = re.search(
         r"\b(demain|aujourd hui|ce matin|ce soir|cet apres midi|cette nuit)(?: (matin|soir))?\b", words,
     )
@@ -424,14 +543,17 @@ def alarm_time(words, now):
         meridiem = day[2] or {"ce matin": "matin", "ce soir": "soir", "cet apres midi": "de l apres midi"}.get(day[1])
     if meridiem and 1 <= hour <= 12:
         hour = hour % 12 + (0 if meridiem in ("matin", "du matin") else 12)
-    if not (0 <= hour < 24 and 0 <= minute < 60):
-        return None
-
     if day:
         next_day = day[1] == "demain" or (hour == 0 and day[1] in ("ce soir", "cette nuit"))
         days = (1,) if next_day else (0,)
     else:
         days = (0, 1)
+    return next_alarm_time(hour, minute, days, now)
+
+
+def next_alarm_time(hour, minute, days, now):
+    if not (0 <= hour < 24 and 0 <= minute < 60):
+        return None
     for offset in days:
         date = now.date() + timedelta(days=offset)
         local = datetime(date.year, date.month, date.day, hour, minute)
@@ -448,9 +570,15 @@ def confirm_alarm(device, models, when, now):
     try:
         device.set_alarm(when)
     except LinkError:
-        listen_again(device, models, "Je n’ai pas pu programmer l’alarme. Tu peux réessayer.")
+        listen_again(device, models, models.language.alarm_failed)
         return
     print("Alarme programmée et relue sur l’ESP32.", flush=True)
+    if models.language.code == "en":
+        day = "today" if when.date() == now.date() else "tomorrow"
+        period = "a.m" if when.hour < 12 else "p.m"
+        time_text = "midnight" if when.hour == when.minute == 0 else f"{when.hour % 12 or 12}:{when.minute:02d} {period}"
+        device.play(models.synthesize(f"Alarm set for {day} at {time_text}."))
+        return
     minutes = f" {when.minute}" if when.minute else ""
     if when.hour == 0:
         reply = f"Alarme réglée pour cette nuit à minuit{minutes}."
@@ -478,7 +606,7 @@ def play_shuffled_music(device, models):
     while True:
         tracks = music_files(MUSIC_DIR)
         if not tracks:
-            listen_again(device, models, "Je n’ai trouvé aucun MP3 dans ton dossier Musique.")
+            listen_again(device, models, models.language.no_music)
             return
         random.shuffle(tracks)
         if len(tracks) > 1 and tracks[0] == last_track:
@@ -490,18 +618,23 @@ def play_shuffled_music(device, models):
                 last_track = track
                 print(f"MP3 terminé : {track.name} (coupures USB : {device.music_underruns}).", flush=True)
         if not playable:
-            listen_again(device, models, "Je n’ai pas réussi à lire les MP3 du dossier Musique.")
+            listen_again(device, models, models.language.music_failed)
             return
 
 
 class LocalModels:
-    def __init__(self, directory):
+    def __init__(self, directory, language):
         self.directory = directory.resolve()
+        self.language = language
         self.history = []
         self.server = None
         self.server_log = None
         self.http = request.build_opener(request.ProxyHandler({}))
-        self.piper = PiperVoice.load(str(self.directory / "models" / "piper" / VOICE_MODEL))
+        voice_path = self.directory / "models" / "piper" / language.model
+        for path in (voice_path, voice_path.with_suffix(".onnx.json")):
+            if not path.is_file():
+                raise FileNotFoundError(f"Missing Piper voice file: {path}. See the Linux setup in README.md.")
+        self.piper = PiperVoice.load(str(voice_path))
         self.whisper_device = "cpu"
         try:
             if ctranslate2.get_cuda_device_count():
@@ -615,8 +748,8 @@ class LocalModels:
 
     def decode_speech(self, samples):
         segments, _ = self.whisper.transcribe(
-            samples, language="fr", beam_size=5, vad_filter=True, condition_on_previous_text=False,
-            hotwords=ASR_HOTWORDS,
+            samples, language=self.language.code, beam_size=5, vad_filter=True, condition_on_previous_text=False,
+            hotwords=self.language.hotwords,
             vad_parameters={"threshold": 0.32, "min_speech_duration_ms": 80,
                             "min_silence_duration_ms": 350, "speech_pad_ms": 300},
         )
@@ -624,7 +757,8 @@ class LocalModels:
 
     def answer(self, text):
         user = {"role": "user", "content": text[:1000]}
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}, *self.history, user]
+        prompt = f"{self.language.instructions}« {self.language.misunderstood} »"
+        messages = [{"role": "system", "content": prompt}, *self.history, user]
         body = json.dumps({
             "messages": messages,
             "max_tokens": 64,
@@ -640,7 +774,7 @@ class LocalModels:
             result = json.load(response)["choices"][0]["message"]["content"]
         reply = " ".join((result or "").replace("*", "").replace("#", "").split())
         if not reply:
-            return "Je n’ai pas de réponse pour l’instant."
+            return self.language.no_answer
         self.history = [*self.history, user, {"role": "assistant", "content": reply}][-6:]
         return reply
 
@@ -665,6 +799,13 @@ class LocalModels:
 
 
 def conversation(device, models, notifications, pc_speaker):
+    language = models.language
+    if language.code == "en":
+        alarm_mention = ENGLISH_ALARM_MENTION
+        explicit_time = re.compile(r"^at |\b(?:h|a ?m|p ?m|midnight|noon|o clock)\b")
+    else:
+        alarm_mention = ALARM_MENTION
+        explicit_time = re.compile(r"\b(?:h|heures?|midi|minuit)\b")
     revision = device.activate()
     pc_speaker.discard()
     print(f"{ASSISTANT_NAME} prêt pour la voix locale, carte {revision.upper()}.", flush=True)
@@ -680,44 +821,43 @@ def conversation(device, models, notifications, pc_speaker):
     announced = None
     while True:
         try:
-            line = device.line()
+            line = device.line(timeout=0.08)
             if line.startswith("VOICE record "):
                 recording = False
                 audio = device.read_audio(int(line.split()[-1]))
                 started = time.monotonic()
                 heard = models.transcribe(audio)
                 recognition_seconds = time.monotonic() - started
-                words = alarm_words(heard)
-                action, alarm_text = alarm_request(words)
+                words = alarm_words(heard, language.code)
+                action, alarm_text = alarm_request(words, language.code)
                 now = datetime.now(PARIS)
                 when = None
-                explicit_time = re.search(r"\b(?:h|heures?|midi|minuit)\b", alarm_text)
-                if action == "set" or (action is None and (awaiting_alarm_time or explicit_time)):
-                    when = alarm_time(alarm_text, now)
+                if action == "set" or (action is None and (awaiting_alarm_time or explicit_time.search(alarm_text))):
+                    when = alarm_time(alarm_text, now, language.code)
                 was_awaiting_alarm_time = awaiting_alarm_time
                 awaiting_alarm_time = False
                 if action == "cancel":
-                    reply = "Alarme annulée." if device.cancel_alarm() else "Aucune alarme n’est programmée."
+                    reply = language.alarm_cancelled if device.cancel_alarm() else language.no_alarm
                     device.play(models.synthesize(reply))
                 elif when:
                     confirm_alarm(device, models, when, now)
                 elif action == "set" or (was_awaiting_alarm_time and not heard):
                     awaiting_alarm_time = True
-                    listen_again(device, models, ASK_ALARM_TIME)
+                    listen_again(device, models, language.ask_alarm_time)
                 elif action == "clarify":
-                    listen_again(device, models, ASK_ALARM_COMMAND)
-                elif wants_music(heard):
+                    listen_again(device, models, language.ask_alarm_command)
+                elif wants_music(heard, language.code):
                     print("Commande de musique locale reconnue.", flush=True)
                     play_shuffled_music(device, models)
                 elif not heard:
-                    listen_again(device, models, "Je n’ai pas bien entendu. Tu peux répéter ?")
+                    listen_again(device, models, language.repeat)
                 else:
                     generation_started = time.monotonic()
                     reply = models.answer(heard)
                     generation_seconds = time.monotonic() - generation_started
-                    if ALARM_MENTION.search(normalized_words(reply)):
-                        listen_again(device, models, ASK_ALARM_COMMAND)
-                    elif normalized_words(reply) == normalized_words(MISUNDERSTOOD_REPLY):
+                    if alarm_mention.search(normalized_words(reply)):
+                        listen_again(device, models, language.ask_alarm_command)
+                    elif normalized_words(reply) == normalized_words(language.misunderstood):
                         listen_again(device, models, reply)
                     else:
                         device.play(models.synthesize(reply))
@@ -772,7 +912,7 @@ def conversation(device, models, notifications, pc_speaker):
                     if announced is None:
                         pending = notifications.pending()
                         if pending and notification_animation:
-                            pcm = models.synthesize(announcement(pending))
+                            pcm = models.synthesize(announcement(pending, language.code))
                             if device.play(pcm, notification=True):
                                 announced = pending
                                 pc_speaker.discard()
@@ -815,14 +955,15 @@ def find_port(explicit):
 
 def serve(port, models, notifications=None):
     last_error = None
-    # Keep the PipeWire sink (and its app links) alive across USB reconnects.
-    with contextlib.closing(PcSpeaker(RATE, MUSIC_BLOCK_BYTES)) as pc_speaker:
+    # Keep the PipeWire nodes and their app links alive across USB reconnects.
+    with (contextlib.closing(PcSpeaker(RATE, MUSIC_BLOCK_BYTES)) as pc_speaker,
+          contextlib.closing(PcMicrophone(RATE)) as pc_microphone):
         while True:
             try:
                 path = find_port(port)
                 if not path:
                     raise serial.SerialException("Carte USB absente")
-                with contextlib.closing(Device(path)) as device:
+                with contextlib.closing(Device(path, pc_microphone)) as device:
                     try:
                         conversation(device, models, notifications, pc_speaker)
                     finally:
@@ -845,12 +986,21 @@ def main():
     tests.add_argument("--speaker-test", action="store_true", help="Lecture d’une phrase de test sur la carte")
     tests.add_argument("--check-notifications", action="store_true", help="Teste les connexions IMAP et Discord sans la carte")
     args = parser.parse_args()
+    try:
+        values = read_env(ROOT / ".env")
+    except (NotificationError, OSError) as exc:
+        if args.speaker_test or args.self_test:
+            raise
+        values, config_problem = {}, str(exc)
+    else:
+        config_problem = None
+
     notifications = None
     if not (args.speaker_test or args.self_test):
-        try:
-            sources, interval, problems = configure(ROOT / ".env")
-        except (NotificationError, OSError) as exc:
-            sources, interval, problems = [], 60, [str(exc)]
+        if config_problem:
+            sources, interval, problems = [], 60, [config_problem]
+        else:
+            sources, interval, problems = configure(values)
         for problem in problems:
             print(f"Notifications : {problem}", flush=True)
         if args.check_notifications:
@@ -872,18 +1022,21 @@ def main():
             except sqlite3.Error as exc:
                 print(f"Notifications : état local indisponible ({exc}).", flush=True)
 
-    models = LocalModels(args.runtime)
+    language_name = os.environ.get("BOB_LANGUAGE", values.get("BOB_LANGUAGE", "")).strip().lower() or DEFAULT_LANGUAGE
+    if language_name not in LANGUAGES:
+        parser.error("BOB_LANGUAGE must be english or french.")
+    language = LANGUAGES[language_name]
+    models = LocalModels(args.runtime, language)
     with contextlib.ExitStack() as cleanup:
         cleanup.callback(models.close)
         if not args.speaker_test:
             models.start_chat()
         if args.self_test:
-            phrase = "Quelle est la capitale du Portugal ?"
-            transcription = models.transcribe(models.synthesize(phrase))
+            transcription = models.transcribe(models.synthesize(language.test_question))
             reply = models.answer(transcription)
             output = models.synthesize(reply)
-            print(f"{transcription}\n{reply}\nAudio français : {len(output) / (RATE * 2):.2f} s")
-            if "portugal" not in transcription.lower() or "lisbonne" not in reply.lower() or not output:
+            print(f"{transcription}\n{reply}\nAudio ({language.code}): {len(output) / (RATE * 2):.2f} s")
+            if "portugal" not in transcription.lower() or language.test_answer not in reply.lower() or not output:
                 raise RuntimeError("Le test vocal local n'a pas reproduit la réponse attendue")
             return
 
@@ -894,7 +1047,7 @@ def main():
             with contextlib.closing(Device(path)) as device:
                 print(f"Carte détectée : {device.activate().upper()}", flush=True)
                 try:
-                    device.play(models.synthesize(f"Bonjour, je suis {ASSISTANT_NAME}. Tu peux me parler en français."))
+                    device.play(models.synthesize(language.speaker_test))
                     print(f"Lecture terminée sur {ASSISTANT_NAME}.", flush=True)
                 finally:
                     with contextlib.suppress(serial.SerialException):
