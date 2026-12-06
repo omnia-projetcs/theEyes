@@ -8,7 +8,7 @@ The images and GIFs below use frames rendered directly from the firmware.
 
 ![Twelve screen views showing idle, wake, listening, thinking, speaking, working, success, alarm, offline, sleep, music, and notification](../docs/images/avatar-states.png)
 
-In demo mode, tap the screen to cycle through the avatar states. While the microphone is open, a band of light sweeps down both eyes. The eyes move while Bob thinks, and the waveform in the middle of the face follows his voice as he speaks. During music playback, five amber bars rise and fall with the audio level.
+In demo mode, tap the screen to cycle through the avatar states. While Bob records a voice request, a band of light sweeps down both eyes. The eyes move while Bob thinks, and the waveform in the middle of the face follows his voice as he speaks. During music playback, five amber bars rise and fall with the audio level.
 
 After one minute of inactivity, Bob closes his eyes and shows the time in Paris. The display updates every minute, and the USB service syncs the clock from the PC.
 
@@ -54,7 +54,7 @@ During playback, tap the screen or press **BOOT** to talk to Bob. Alarms also ta
 
 Connect Bob over USB and run the voice service on Linux with PipeWire and `pw-cat`. If your board needs USB microphone support, follow the [firmware flashing instructions](#build-and-flash) first. Select **Bob (USB)** under **Input** in your sound settings or in the app that needs a microphone. Select **Bob (USB)** under **Output** to use Bob's speaker at the same time. Both streams are mono.
 
-Bob sends microphone audio while an app is using the input. When Bob is idle, the listening animation shows that the microphone is active. Conversations, alarms, and local MP3 playback take priority. The PC input resumes automatically when Bob is available again.
+Bob sends microphone audio while an app is using the input. The default animation stays visible when Bob is idle, with an amber dot above the eyes showing that the PC microphone is active. The dot also appears during simultaneous PC audio playback. Conversations, alarms, and local MP3 playback take priority. The PC input resumes automatically when Bob is available again.
 
 ### Echo cancellation and noise reduction
 

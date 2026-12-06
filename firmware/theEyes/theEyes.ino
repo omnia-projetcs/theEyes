@@ -24,6 +24,7 @@ uint32_t lastDraw = 0;
 uint32_t lastTap = 0;
 uint32_t lastUse = 0;
 uint32_t lastFrameTime = UINT32_MAX;
+bool displayedPcMicrophone = false;
 int displayedMinute = -1;
 uint32_t displayedArcadeTime = UINT32_MAX;
 Avatar::ArcadeGame displayedArcadeGame = Avatar::ArcadeGame::Count;
@@ -150,10 +151,11 @@ void loop() {
 
         Voice::tick(touchTime, tapped);
         const bool voiceActive = Voice::active();
+        const bool pcMicrophoneStreaming = Voice::pcMicrophoneStreaming();
         const Avatar::State voiceState = Voice::state();
         const uint32_t now = millis();
         const bool waking = autoSleep && tapped;
-        if (tapped || (voiceActive && voiceState != Avatar::State::Idle)) {
+        if (tapped || pcMicrophoneStreaming || (voiceActive && voiceState != Avatar::State::Idle)) {
             lastUse = now;
             autoSleep = false;
         } else if (now - lastUse >= sleepAfterMs) {
@@ -260,10 +262,11 @@ void loop() {
             const uint32_t time = state == Avatar::State::Speak && voiceLevel >= 0
                 ? elapsed
                 : Avatar::frameTime(state, elapsed);
-            if (time != lastFrameTime) {
+            if (time != lastFrameTime || pcMicrophoneStreaming != displayedPcMicrophone) {
                 lastDraw = drawAt;
                 lastFrameTime = time;
-                Avatar::render(frame, state, time, voiceLevel);
+                displayedPcMicrophone = pcMicrophoneStreaming;
+                Avatar::render(frame, state, time, voiceLevel, pcMicrophoneStreaming);
                 if (!Board::draw(frame)) {
                     Serial.println("theEyes: LCD transfer failed");
                     ready = false;

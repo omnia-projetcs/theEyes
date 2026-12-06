@@ -379,6 +379,10 @@ bool Voice::active() {
     return phase != Phase::Demo;
 }
 
+bool Voice::pcMicrophoneStreaming() {
+    return pcMicStreaming;
+}
+
 bool Voice::alarmPending() {
     return alarmAt != 0;
 }
@@ -553,7 +557,6 @@ void Voice::tick(uint32_t now, bool tapped) {
 
 Avatar::State Voice::state() {
     switch (phase) {
-        case Phase::Ready: return pcMicStreaming ? Avatar::State::Listen : Avatar::State::Idle;
         case Phase::Recording: return Avatar::State::Listen;
         case Phase::Waiting: return Avatar::State::Think;
         case Phase::Receiving: return notificationPlayback ? Avatar::State::Notification : Avatar::State::Think;

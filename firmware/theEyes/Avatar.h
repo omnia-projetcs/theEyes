@@ -29,7 +29,8 @@ struct SantaFrame {
 const char *name(State state);
 uint32_t frameTime(State state, uint32_t elapsedMs);
 Season seasonForMonth(int zeroBasedMonth);
-void render(uint16_t *pixels, State state, uint32_t timeMs, float voiceLevel = -1);
+void render(uint16_t *pixels, State state, uint32_t timeMs, float voiceLevel = -1,
+            bool pcMicrophoneStreaming = false);
 void renderArcade(uint16_t *pixels, ArcadeGame game, uint32_t elapsedMs);
 void renderClock(uint16_t *pixels, int hour, int minute, ClockBell bell = ClockBell::Hidden,
                  uint32_t bellTimeMs = 0, SeasonFrame weather = {}, SantaFrame santa = {});
