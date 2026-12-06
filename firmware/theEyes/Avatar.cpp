@@ -539,8 +539,7 @@ Avatar::Season Avatar::seasonForMonth(int zeroBasedMonth) {
     return zeroBasedMonth >= 0 && zeroBasedMonth < 12 ? seasons[zeroBasedMonth] : Season::None;
 }
 
-void Avatar::render(uint16_t *pixels, State state, uint32_t timeMs, float voiceLevel,
-                    bool pcMicrophoneStreaming) {
+void Avatar::render(uint16_t *pixels, State state, uint32_t timeMs, float voiceLevel) {
     std::memset(pixels, 0, size * size * sizeof(uint16_t));
     const Palette &palette = palettes[static_cast<unsigned>(state)];
     const float p = static_cast<float>(timeMs) / palette.duration;
@@ -627,10 +626,6 @@ void Avatar::render(uint16_t *pixels, State state, uint32_t timeMs, float voiceL
     } else if (state == State::Notification) {
         envelope(pixels, center, mouthY + 25 - std::lround(6 * notificationPulse),
                  palette.accent, notificationPulse);
-    }
-
-    if (pcMicrophoneStreaming) {
-        ellipse(pixels, center, 48, 5, 5, 0xFFB63F);
     }
 
     if (state == State::Think) {
@@ -890,4 +885,8 @@ void Avatar::renderClock(uint16_t *pixels, int hour, int minute, ClockBell bell,
         }
         ellipse(pixels, center + std::lround(slope * 17), bellTop + 17, 3, 2, bellColor);
     }
+}
+
+void Avatar::renderPcMicrophoneIndicator(uint16_t *pixels) {
+    ellipse(pixels, center, 48, 5, 5, 0xFFB63F);
 }

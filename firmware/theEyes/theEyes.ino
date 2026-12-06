@@ -41,6 +41,18 @@ unsigned commandLength = 0;
 bool discardCommand = false;
 bool wasVoiceActive = false;
 
+void drawFrame(bool pcMicrophoneStreaming) {
+    if (pcMicrophoneStreaming) {
+        Avatar::renderPcMicrophoneIndicator(frame);
+    }
+    ready = Board::draw(frame);
+    if (ready) {
+        displayedPcMicrophone = pcMicrophoneStreaming;
+    } else {
+        Serial.println("theEyes: LCD transfer failed");
+    }
+}
+
 void selectState(Avatar::State next) {
     state = next;
     stateStarted = millis();
@@ -155,7 +167,7 @@ void loop() {
         const Avatar::State voiceState = Voice::state();
         const uint32_t now = millis();
         const bool waking = autoSleep && tapped;
-        if (tapped || pcMicrophoneStreaming || (voiceActive && voiceState != Avatar::State::Idle)) {
+        if (tapped || (voiceActive && voiceState != Avatar::State::Idle)) {
             lastUse = now;
             autoSleep = false;
         } else if (now - lastUse >= sleepAfterMs) {
@@ -182,6 +194,7 @@ void loop() {
 
         const uint32_t drawAt = millis();
         if (drawAt - lastDraw >= frameInterval) {
+            const bool microphoneChanged = pcMicrophoneStreaming != displayedPcMicrophone;
             const uint32_t elapsed = drawAt - stateStarted;
             const bool ringing = Voice::alarmRinging();
             const bool sleeping = state == Avatar::State::Sleep && elapsed >= Avatar::sleepDurationMs;
@@ -192,9 +205,9 @@ void loop() {
                 const uint32_t arcadePass = idleTime / arcadeIntervalMs - 1;
                 const auto game = static_cast<Avatar::ArcadeGame>(
                     arcadePass % static_cast<unsigned>(Avatar::ArcadeGame::Count));
-                if (arcadeTime != displayedArcadeTime || game != displayedArcadeGame) {
+                if (arcadeTime != displayedArcadeTime || game != displayedArcadeGame || microphoneChanged) {
                     Avatar::renderArcade(frame, game, arcadeTime);
-                    ready = Board::draw(frame);
+                    drawFrame(pcMicrophoneStreaming);
                     displayedArcadeTime = arcadeTime;
                     displayedArcadeGame = game;
                     displayedMinute = -1;
@@ -239,13 +252,14 @@ void loop() {
                     santaFrame.laneOffset = static_cast<int>((random >> 8) % 13) - 6;
                 }
                 if (minute != displayedMinute || bell != displayedBell || bellTime != displayedBellTime
-                    || seasonTime != displayedSeasonTime || santaTime != displayedSantaTime || newSantaPass) {
+                    || seasonTime != displayedSeasonTime || santaTime != displayedSantaTime || newSantaPass
+                    || microphoneChanged) {
                     const Avatar::SeasonFrame weather = animateSeason
                         ? Avatar::SeasonFrame{Avatar::seasonForMonth(local.tm_mon), seasonTime}
                         : Avatar::SeasonFrame{};
                     santaFrame.elapsedMs = santaTime;
                     Avatar::renderClock(frame, local.tm_hour, local.tm_min, bell, bellTime, weather, santaFrame);
-                    ready = Board::draw(frame);
+                    drawFrame(pcMicrophoneStreaming);
                     if (ready) {
                         displayedMinute = minute;
                         displayedBell = bell;
@@ -262,15 +276,11 @@ void loop() {
             const uint32_t time = state == Avatar::State::Speak && voiceLevel >= 0
                 ? elapsed
                 : Avatar::frameTime(state, elapsed);
-            if (time != lastFrameTime || pcMicrophoneStreaming != displayedPcMicrophone) {
+            if (time != lastFrameTime || microphoneChanged) {
                 lastDraw = drawAt;
                 lastFrameTime = time;
-                displayedPcMicrophone = pcMicrophoneStreaming;
-                Avatar::render(frame, state, time, voiceLevel, pcMicrophoneStreaming);
-                if (!Board::draw(frame)) {
-                    Serial.println("theEyes: LCD transfer failed");
-                    ready = false;
-                }
+                Avatar::render(frame, state, time, voiceLevel);
+                drawFrame(pcMicrophoneStreaming);
             }
         }
     }

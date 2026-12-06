@@ -54,7 +54,7 @@ During playback, tap the screen or press **BOOT** to talk to Bob. Alarms also ta
 
 Connect Bob over USB and run the voice service on Linux with PipeWire and `pw-cat`. If your board needs USB microphone support, follow the [firmware flashing instructions](#build-and-flash) first. Select **Bob (USB)** under **Input** in your sound settings or in the app that needs a microphone. Select **Bob (USB)** under **Output** to use Bob's speaker at the same time. Both streams are mono.
 
-Bob sends microphone audio while an app is using the input. The default animation stays visible when Bob is idle, with an amber dot above the eyes showing that the PC microphone is active. The dot also appears during simultaneous PC audio playback. Conversations, alarms, and local MP3 playback take priority. The PC input resumes automatically when Bob is available again.
+Bob sends microphone audio while an app is using the input. An amber dot at the top of the display shows when the PC microphone is active, including during simultaneous PC audio playback. Bob still shows the clock and idle animations while the PC uses the microphone. Conversations, alarms, and local MP3 playback take priority. The PC input resumes automatically when Bob is available again.
 
 ### Echo cancellation and noise reduction
 
