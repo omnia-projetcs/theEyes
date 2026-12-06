@@ -50,11 +50,13 @@ Bob uses the **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN** kit, SKU **30685**, w
 
 4. To use French, set `BOB_LANGUAGE=french` in `.env` at the project root. For a new installation, copy `.env.example` to `.env` first. The environment variable takes precedence over the file. Install the two Piper files for the language you selected.
 
-5. Connect Bob over USB and start the service.
+5. Connect Bob over USB and start the service from your desktop user's terminal.
 
    ```bash
    ./start-daemon.sh
    ```
+
+   If your session lacks permission to use Bob's serial port, the launcher uses `sudo` to install a persistent udev rule for that board. You may be prompted for your password the first time.
 
 The service looks for the board in `/dev/serial/by-id/`. If several boards are connected, specify Bob's port with `./start-daemon.sh --port /dev/ttyACM0`, substituting the correct path. MP3 playback requires FFmpeg. Using Bob as a PC speaker or microphone requires PipeWire and `pw-cat`. [Voice service usage and diagnostics](firmware/README.md#talk-to-bob)
 

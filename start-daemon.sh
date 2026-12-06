@@ -15,4 +15,4 @@ for library_dir in "$project_dir/.runtime/voice/cuda/nvidia/"*/lib; do
     fi
 done
 
-exec "$python" -u "$project_dir/voice/theeyes_voice.py" "$@"
+exec "$python" -u "$project_dir/voice/theeyes_voice.py" --configure-usb-access "$@"

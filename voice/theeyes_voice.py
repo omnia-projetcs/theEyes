@@ -42,6 +42,7 @@ from language import ASSISTANT_NAME, DEFAULT_LANGUAGE, LANGUAGES
 from notifications import NotificationError, Notifications, announcement, configure, read_env
 from pc_microphone import PcMicrophone
 from pc_speaker import PcSpeaker
+from usb_access import ensure_usb_access
 
 onnxruntime.disable_telemetry_events()
 
@@ -953,7 +954,7 @@ def find_port(explicit):
     return found[0] if found else None
 
 
-def serve(port, models, notifications=None):
+def serve(port, models, notifications=None, *, configure_usb_access=False):
     last_error = None
     # Keep the PipeWire nodes and their app links alive across USB reconnects.
     with (contextlib.closing(PcMicrophone(RATE)) as pc_microphone,
@@ -963,6 +964,9 @@ def serve(port, models, notifications=None):
                 path = find_port(port)
                 if not path:
                     raise serial.SerialException("Carte USB absente")
+                if configure_usb_access and path.exists():
+                    ensure_usb_access(path)
+                    configure_usb_access = False
                 with contextlib.closing(Device(path, pc_microphone)) as device:
                     try:
                         conversation(device, models, notifications, pc_speaker)
@@ -981,6 +985,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=Path)
     parser.add_argument("--runtime", type=Path, default=RUNTIME)
+    parser.add_argument("--configure-usb-access", action="store_true", help=argparse.SUPPRESS)
     tests = parser.add_mutually_exclusive_group()
     tests.add_argument("--self-test", action="store_true", help="Test all three models with a synthetic phrase")
     tests.add_argument("--speaker-test", action="store_true", help="Play a test phrase on the device")
@@ -1044,6 +1049,8 @@ def main():
             path = find_port(args.port)
             if not path:
                 raise RuntimeError("Branche la carte ou indique son port avec --port.")
+            if args.configure_usb_access:
+                ensure_usb_access(path)
             with contextlib.closing(Device(path)) as device:
                 print(f"Carte détectée : {device.activate().upper()}", flush=True)
                 try:
@@ -1056,7 +1063,7 @@ def main():
             if notifications:
                 notifications.start()
                 cleanup.callback(notifications.stop.set)
-            serve(args.port, models, notifications)
+            serve(args.port, models, notifications, configure_usb_access=args.configure_usb_access)
 
 
 def terminate(_signal, _frame):
