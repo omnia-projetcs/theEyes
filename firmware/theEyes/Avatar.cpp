@@ -1,4 +1,5 @@
 #include "Avatar.h"
+#include "ArcadeMaze.h"
 #include "Board.h"
 
 #include <algorithm>
@@ -269,22 +270,18 @@ void drawSeason(uint16_t *pixels, Avatar::SeasonFrame weather) {
     }
 }
 
-constexpr int santaTile = 3;
+constexpr int visitorTile = 3;
 
 template <size_t Height>
-void drawSantaSprite(uint16_t *pixels, const char *const (&sprite)[Height],
-                     int originX, int top, bool mirrored, float opacity) {
-    // Boot sole, fur, coat, coat shadow, skin, eyes, cheeks, nose, belt, gold,
-    // sack fabric and trim, then the two gift colors.
-    constexpr uint32_t colors[] = {
-        0xA899A6, 0xFFF6E6, 0xF54954, 0xAA2941, 0xF8BA93,
-        0x312337, 0xF88079, 0xFCD2AE, 0x4F3D51, 0xFFCA5C,
-        0xCE9351, 0x8B593B, 0xF8C774, 0x59D4CA, 0xED6F91,
-    };
+void drawVisitorSprite(uint16_t *pixels, const char *const (&sprite)[Height], const uint32_t *colors,
+                       Point origin, bool mirrored, float opacity, int tileSize = visitorTile) {
     for (size_t row = 0; row < Height; ++row) {
-        const int y = top + static_cast<int>(row) * santaTile;
+        const int y = origin.y + static_cast<int>(row) * tileSize;
         const int firstY = std::max(y, 0);
-        const int endY = std::min(y + santaTile, size);
+        const int endY = std::min(y + tileSize, size);
+        if (firstY >= endY) {
+            continue;
+        }
         for (int col = 0; sprite[row][col]; ++col) {
             const char tile = sprite[row][col];
             if (tile == '.') {
@@ -292,9 +289,9 @@ void drawSantaSprite(uint16_t *pixels, const char *const (&sprite)[Height],
             }
             const int shade = tile >= 'a' ? 10 + tile - 'a' : tile - '0';
             const uint32_t color = colors[shade];
-            const int x = originX + (mirrored ? -col - 1 : col) * santaTile;
+            const int x = origin.x + (mirrored ? -col - 1 : col) * tileSize;
             const int firstX = std::max(x, 0);
-            const int endX = std::min(x + santaTile, size);
+            const int endX = std::min(x + tileSize, size);
             for (int py = firstY; py < endY; ++py) {
                 for (int px = firstX; px < endX; ++px) {
                     uint16_t &pixel = pixels[py * size + px];
@@ -305,11 +302,14 @@ void drawSantaSprite(uint16_t *pixels, const char *const (&sprite)[Height],
     }
 }
 
-void drawSanta(uint16_t *pixels, Avatar::SantaFrame santa) {
-    const uint32_t elapsedMs = santa.elapsedMs;
-    if (elapsedMs >= Avatar::santaDurationMs) {
-        return;
-    }
+void drawSanta(uint16_t *pixels, Point position, bool mirrored, uint32_t elapsedMs, float opacity) {
+    // Boot sole, fur, coat, coat shadow, skin, eyes, cheeks, nose, belt, gold,
+    // sack fabric and trim, then the two gift colors.
+    constexpr uint32_t colors[] = {
+        0xA899A6, 0xFFF6E6, 0xF54954, 0xAA2941, 0xF8BA93,
+        0x312337, 0xF88079, 0xFCD2AE, 0x4F3D51, 0xFFCA5C,
+        0xCE9351, 0x8B593B, 0xF8C774, 0x59D4CA, 0xED6F91,
+    };
     constexpr const char *body[] = {
         ".......2222......",
         "......2222222....",
@@ -352,14 +352,228 @@ void drawSanta(uint16_t *pixels, Avatar::SantaFrame santa) {
         {"...333..333...", "..333....333..", ".888......888.", ".8888.....8888", ".0000.....0000"},
         {"...333..333...", "...33333......", "...888.388....", "...000.8888...", ".......0000..."},
     };
-    constexpr int margin = 52;
-    const int topLane = 83 + santa.laneOffset;
-    const int bottomLane = size - 63 + santa.laneOffset;
-    const int leftLane = 53 + santa.laneOffset;
-    const int rightLane = size - 53 + santa.laneOffset;
+    const int tileDirection = mirrored ? -visitorTile : visitorTile;
+    const int originX = position.x - 8 * tileDirection;
+    const int step = (elapsedMs / 105) % 4;
+    const int top = position.y - 34 + 2 * (step % 2);
+    const int sackY = top + 5 * visitorTile - 3 * (step % 2);
+    drawVisitorSprite(pixels, sack, colors, {originX - 4 * tileDirection, sackY}, mirrored, opacity);
+    drawVisitorSprite(pixels, strides[step], colors,
+                      {originX + 2 * tileDirection, top + 18 * visitorTile}, mirrored, opacity);
+    drawVisitorSprite(pixels, body, colors, {originX, top}, mirrored, opacity);
+}
+
+void drawElf(uint16_t *pixels, Point position, bool mirrored, uint32_t elapsedMs, float opacity) {
+    // Hat shadow, green fabric, hat highlight, skin, ear, eye, boots, gold, collar.
+    constexpr uint32_t colors[] = {
+        0x285A43, 0x60AC50, 0xAADF69, 0xFFD8A3, 0xDD936F,
+        0x283749, 0x6E4939, 0xFFCE55, 0xF5E7B2,
+    };
+    constexpr const char *body[] = {
+        "..77111......",
+        "..711221.....",
+        "....11221....",
+        ".....12221...",
+        "....011221...",
+        "....0111111..",
+        "...001111112.",
+        "..02222222222",
+        "...43333333..",
+        "..443333533..",
+        "...443333333.",
+        "....4333433..",
+        ".....43333...",
+        "....018888...",
+        "...01118811..",
+        "..0111211123.",
+        "...066677660.",
+        "...011111110.",
+        "..0011111110.",
+    };
+    constexpr const char *strides[][4] = {
+        {"...00....00..", "..00......00.", ".666......666", "6666......666"},
+        {"...00....00..", "....00..00...", "....666666...", "......66666.."},
+        {"...00....00..", "...00....00..", "..666....666.", "..6666...6666"},
+        {"...00....00..", "...00...00...", "...666.666...", "....6666666.."},
+    };
+    constexpr int lift[] = {0, 3, 6, 3};
+    const int step = (elapsedMs / 110) % 4;
+    const int tileDirection = mirrored ? -visitorTile : visitorTile;
+    const Point origin = {position.x - 6 * tileDirection, position.y - 30 - lift[step]};
+    drawVisitorSprite(pixels, strides[step], colors, {origin.x, origin.y + 19 * visitorTile}, mirrored, opacity);
+    drawVisitorSprite(pixels, body, colors, origin, mirrored, opacity);
+}
+
+void drawSwallows(uint16_t *pixels, Point position, bool mirrored, uint32_t elapsedMs, float opacity) {
+    // Navy back, blue wing, wing highlight, white belly, rust throat, beak.
+    constexpr uint32_t colors[] = {0x3D597D, 0x5479AA, 0x7EA4D4, 0xEEF4F9, 0xCF7260, 0xD5B89D};
+    constexpr const char *body[] = {
+        "0.......000000..",
+        ".00...000000000.",
+        "..00000000100005",
+        "....00000133344.",
+        "..000.0333333...",
+        ".00.....333.....",
+        "0...............",
+    };
+    constexpr const char *wings[][8] = {
+        {"..2.........", "..22........", "...221......", "...1221.....",
+         "....1221....", "....01221...", ".....01221..", "......01110."},
+        {"............", "............", "............", "............",
+         "............", "222211......", ".11222211...", "...01111110."},
+        {".......0110.", "......01221.", ".....01221..", "....01221...",
+         "....1221....", "...1221.....", "...221......", "...2........"},
+    };
+    constexpr int wingPose[] = {0, 1, 2, 1};
+    constexpr int wingTop[] = {-5, -5, 2};
+    constexpr Point flock[] = {{31, -8}, {-7, 13}, {-42, -15}};
+    constexpr int tile = 2;
+    const int facing = mirrored ? -1 : 1;
+    for (int bird = 0; bird < 3; ++bird) {
+        const uint32_t flightMs = elapsedMs + bird * 73;
+        const int pose = wingPose[(flightMs / 85) % 4];
+        const int drift = std::lround(5.0f * std::sin(flightMs * 0.008f));
+        const Point origin = {
+            position.x + facing * (flock[bird].x - 8 * tile),
+            position.y + flock[bird].y + drift,
+        };
+        drawVisitorSprite(pixels, body, colors, origin, mirrored, opacity, tile);
+        drawVisitorSprite(pixels, wings[pose], colors,
+                          {origin.x, origin.y + wingTop[pose] * tile}, mirrored, opacity, tile);
+    }
+}
+
+void drawSquirrel(uint16_t *pixels, Point position, bool mirrored, uint32_t elapsedMs, float opacity) {
+    // Outline, russet shadow, orange fur, bright fur, cream, eye, ear.
+    constexpr uint32_t colors[] = {0x753525, 0xAB5031, 0xDD7537, 0xF2994B, 0xFFDBA8, 0x3B252C, 0xEF9B84};
+    constexpr const char *tail[] = {
+        "......0110..",
+        "....0123330.",
+        "...012333330",
+        "..012333210.",
+        ".01233321...",
+        ".12333210...",
+        "012333210...",
+        "012333210...",
+        "012333210...",
+        ".12333210...",
+        ".012333210..",
+        "..012333210.",
+        "...012333210",
+        "....01233210",
+        ".....0111110",
+    };
+    constexpr const char *body[] = {
+        ".....10.....",
+        "....1260....",
+        "....12600...",
+        "....123210..",
+        "...12333510.",
+        "...123333440",
+        "....1234444.",
+        "....1234440.",
+        "...1223440..",
+        "..122234440.",
+        ".12233343440",
+        "01233323400.",
+        "0123332340..",
+        "0122332340..",
+        ".01223240...",
+        "..001100....",
+    };
+    constexpr const char *strides[][2] = {
+        {"..1122..11..", "001111..220."},
+        {"....112211..", ".....111220."},
+        {"....1122.11.", "......112220"},
+        {"...1122.11..", "....1111220."},
+    };
+    constexpr int lift[] = {0, 5, 9, 5};
+    const int step = (elapsedMs / 90) % 4;
+    const int tileDirection = mirrored ? -visitorTile : visitorTile;
+    const Point origin = {position.x - 2 * tileDirection, position.y - 22 - lift[step]};
+    drawVisitorSprite(pixels, tail, colors, {origin.x - 9 * tileDirection, origin.y - 7 + lift[step] / 2},
+                      mirrored, opacity);
+    drawVisitorSprite(pixels, strides[step], colors, {origin.x, origin.y + 15 * visitorTile}, mirrored, opacity);
+    drawVisitorSprite(pixels, body, colors, origin, mirrored, opacity);
+}
+
+void drawReaper(uint16_t *pixels, Point position, bool mirrored, uint32_t elapsedMs, float opacity) {
+    // Hood shadow, cloak, folds, rim, bone, bone shadow, handle, blade, blade edge.
+    constexpr uint32_t colors[] = {
+        0x332D46, 0x524769, 0x76658C, 0x9B84AD, 0xF7EBCF,
+        0xC8B99A, 0xA98365, 0x95AECE, 0xE2F0FF,
+    };
+    constexpr const char *body[] = {
+        ".......11......",
+        ".....112211....",
+        "....12233321...",
+        "...1223000321..",
+        "...1230044031..",
+        "...1230444431..",
+        "...1230404031..",
+        "...1230544531..",
+        "...1220055031..",
+        "....12233321...",
+        "...112222211...",
+        "...112122211...",
+        "..1121122321...",
+        "..112112233145.",
+        "..112112233154.",
+        ".112211222211..",
+        ".112211222211..",
+        ".112211221211..",
+        "1122211221211..",
+        "1122211221211..",
+    };
+    constexpr const char *hems[][3] = {
+        {"1122211221211..", "112211.221211..", "11.11...211...."},
+        {"1122211221211..", ".11221122121...", "..111..11.1...."},
+    };
+    constexpr const char *sickle[] = {
+        "..88888....",
+        ".88777888..",
+        ".677777788.",
+        ".6....77788",
+        ".6.......78",
+        ".6........8",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+        ".6",
+    };
+    const int tileDirection = mirrored ? -visitorTile : visitorTile;
+    const int drift = std::lround(4.0f * std::sin(elapsedMs * 0.012f));
+    const Point origin = {position.x - 9 * tileDirection, position.y - 29 + drift};
+    const int gripLift = (elapsedMs / 160) % 2;
+    drawVisitorSprite(pixels, sickle, colors, {origin.x + 12 * tileDirection, origin.y - gripLift * visitorTile},
+                      mirrored, opacity);
+    drawVisitorSprite(pixels, body, colors, origin, mirrored, opacity);
+    drawVisitorSprite(pixels, hems[gripLift], colors,
+                      {origin.x, origin.y + 20 * visitorTile}, mirrored, opacity);
+}
+
+void drawClockVisitor(uint16_t *pixels, Avatar::VisitorFrame visitor) {
+    using Avatar::ClockVisitor;
+    const uint32_t elapsedMs = visitor.elapsedMs;
+    if (visitor.visitor == ClockVisitor::None || elapsedMs >= Avatar::visitorDurationMs) {
+        return;
+    }
+    const int margin = visitor.visitor == ClockVisitor::Swallows ? 72 : 52;
+    const int topLane = 83 + visitor.laneOffset;
+    const int bottomLane = size - 63 + visitor.laneOffset;
+    const int leftLane = 53 + visitor.laneOffset;
+    const int rightLane = size - 53 + visitor.laneOffset;
     struct Path { Point start; Point end; bool mirrored; };
     // Two paths for each entry edge, in left, right, top and bottom order.
-    const Path paths[Avatar::santaDirections] = {
+    const Path paths[Avatar::visitorDirections] = {
         {{-margin, topLane - 4}, {size + margin, topLane + 4}, false},
         {{-margin, bottomLane + 4}, {size + margin, bottomLane - 4}, false},
         {{size + margin, topLane + 4}, {-margin, topLane - 4}, true},
@@ -369,21 +583,23 @@ void drawSanta(uint16_t *pixels, Avatar::SantaFrame santa) {
         {{leftLane + 4, size + margin}, {leftLane - 4, -margin}, false},
         {{rightLane - 4, size + margin}, {rightLane + 4, -margin}, true},
     };
-    const auto &path = paths[santa.direction % Avatar::santaDirections];
-    const float progress = static_cast<float>(elapsedMs) / Avatar::santaDurationMs;
-    const int x = path.start.x + std::lround(progress * (path.end.x - path.start.x));
-    const int y = path.start.y + std::lround(progress * (path.end.y - path.start.y));
+    const auto &path = paths[visitor.direction % Avatar::visitorDirections];
+    const float progress = static_cast<float>(elapsedMs) / Avatar::visitorDurationMs;
+    const Point position = {
+        path.start.x + static_cast<int>(std::lround(progress * (path.end.x - path.start.x))),
+        path.start.y + static_cast<int>(std::lround(progress * (path.end.y - path.start.y))),
+    };
     constexpr float fadeMs = 250.0f;
     const float opacity = 0.74f * std::min({1.0f, elapsedMs / fadeMs,
-                                          (Avatar::santaDurationMs - elapsedMs) / fadeMs});
-    const int tileDirection = path.mirrored ? -santaTile : santaTile;
-    const int originX = x - 8 * tileDirection;
-    const int step = (elapsedMs / 105) % 4;
-    const int top = y - 34 + 2 * (step % 2);
-    const int sackY = top + 5 * santaTile - 3 * (step % 2);
-    drawSantaSprite(pixels, sack, originX - 4 * tileDirection, sackY, path.mirrored, opacity);
-    drawSantaSprite(pixels, strides[step], originX + 2 * tileDirection, top + 18 * santaTile, path.mirrored, opacity);
-    drawSantaSprite(pixels, body, originX, top, path.mirrored, opacity);
+                                          (Avatar::visitorDurationMs - elapsedMs) / fadeMs});
+    switch (visitor.visitor) {
+        case ClockVisitor::Santa: drawSanta(pixels, position, path.mirrored, elapsedMs, opacity); break;
+        case ClockVisitor::Elf: drawElf(pixels, position, path.mirrored, elapsedMs, opacity); break;
+        case ClockVisitor::Swallows: drawSwallows(pixels, position, path.mirrored, elapsedMs, opacity); break;
+        case ClockVisitor::Squirrel: drawSquirrel(pixels, position, path.mirrored, elapsedMs, opacity); break;
+        case ClockVisitor::Reaper: drawReaper(pixels, position, path.mirrored, elapsedMs, opacity); break;
+        case ClockVisitor::None: break;
+    }
 }
 
 struct ArcadeDrone {
@@ -498,15 +714,16 @@ void clockSegment(uint16_t *pixels, int x, int y, int width, int height, uint16_
     }
 }
 
+constexpr uint8_t digitMasks[] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+
 void clockDigit(uint16_t *pixels, int digit, int x, int y, uint16_t color) {
-    constexpr uint8_t masks[] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
     struct Segment { int x; int y; int width; int height; };
     constexpr Segment segments[] = {
         {7, 0, 30, 7}, {37, 7, 7, 29}, {37, 43, 7, 29}, {7, 72, 30, 7},
         {0, 43, 7, 29}, {0, 7, 7, 29}, {7, 36, 30, 7},
     };
     for (unsigned index = 0; index < 7; ++index) {
-        if (masks[digit] & (1u << index)) {
+        if (digitMasks[digit] & (1u << index)) {
             const auto &segment = segments[index];
             clockSegment(pixels, x + segment.x, y + segment.y, segment.width, segment.height, color);
         }
@@ -537,6 +754,15 @@ Avatar::Season Avatar::seasonForMonth(int zeroBasedMonth) {
         Season::Autumn, Season::Winter,
     };
     return zeroBasedMonth >= 0 && zeroBasedMonth < 12 ? seasons[zeroBasedMonth] : Season::None;
+}
+
+Avatar::ClockVisitor Avatar::visitorForMonth(int zeroBasedMonth) {
+    constexpr ClockVisitor visitors[] = {
+        ClockVisitor::None, ClockVisitor::None, ClockVisitor::Elf, ClockVisitor::Elf, ClockVisitor::Elf,
+        ClockVisitor::Swallows, ClockVisitor::Swallows, ClockVisitor::Swallows, ClockVisitor::Squirrel,
+        ClockVisitor::Reaper, ClockVisitor::Squirrel, ClockVisitor::Santa,
+    };
+    return zeroBasedMonth >= 0 && zeroBasedMonth < 12 ? visitors[zeroBasedMonth] : ClockVisitor::None;
 }
 
 void Avatar::render(uint16_t *pixels, State state, uint32_t timeMs, float voiceLevel) {
@@ -713,40 +939,11 @@ constexpr DemoRoute arcadeRoute(const Point (&turns)[Count]) {
     return route;
 }
 
-constexpr Point mazeTurns[] = {
-    {1, 1}, {5, 1}, {5, 2}, {8, 2}, {8, 1}, {9, 1}, {9, 4}, {7, 4}, {7, 5},
-    {9, 5}, {9, 7}, {7, 7}, {7, 9}, {9, 9}, {5, 9}, {5, 7}, {3, 7}, {3, 9},
-    {1, 9}, {1, 6}, {3, 6}, {3, 5}, {1, 5}, {1, 3}, {3, 3}, {3, 4}, {5, 4},
-    {5, 6}, {6, 6}, {6, 3}, {4, 3}, {4, 1}, {1, 1},
-};
-constexpr DemoRoute mazeRoute = arcadeRoute(mazeTurns);
-
 constexpr Point snakeTurns[] = {
     {1, 1}, {9, 1}, {9, 2}, {2, 2}, {2, 3}, {9, 3}, {9, 4}, {2, 4}, {2, 5},
     {9, 5}, {9, 6}, {2, 6}, {2, 7}, {9, 7}, {9, 8}, {2, 8}, {2, 9}, {1, 9}, {1, 1},
 };
 constexpr DemoRoute snakeRoute = arcadeRoute(snakeTurns);
-
-constexpr uint8_t mazeWall = UINT8_MAX;
-struct MazeVisits {
-    uint8_t first[arcadeGridSize][arcadeGridSize]{};
-};
-
-constexpr MazeVisits mazeVisits() {
-    MazeVisits visits;
-    for (auto &row : visits.first) {
-        for (auto &cell : row) {
-            cell = mazeWall;
-        }
-    }
-    for (unsigned index = 0; index < mazeRoute.length; ++index) {
-        const auto [x, y] = mazeRoute.cells[index];
-        if (visits.first[y][x] == mazeWall) {
-            visits.first[y][x] = index;
-        }
-    }
-    return visits;
-}
 
 Point arcadeCell(Point grid) {
     return {arcadeGridOrigin + grid.x * arcadeCellSize + arcadeCellSize / 2,
@@ -766,41 +963,157 @@ void drawArcadeTile(uint16_t *pixels, Point cell, int radius, uint16_t color) {
     }
 }
 
-void drawMazeDemo(uint16_t *pixels, uint32_t elapsedMs, float opacity) {
-    constexpr auto visits = mazeVisits();
-    constexpr uint32_t mazeRoundMs = 10000;
-    const uint32_t scaledTime = (elapsedMs % mazeRoundMs) * mazeRoute.length;
-    const unsigned step = scaledTime / mazeRoundMs;
-    const float fraction = static_cast<float>(scaledTime % mazeRoundMs) / mazeRoundMs;
-    const uint16_t wall = lcdColor(litColor(0x282E68, opacity));
-    const uint16_t wallLight = lcdColor(litColor(0x5965B0, opacity * 0.81f));
-    const uint32_t crystal = litColor(0xFDCB76, opacity * 0.73f);
-    for (int y = 0; y < arcadeGridSize; ++y) {
-        for (int x = 0; x < arcadeGridSize; ++x) {
-            const auto cell = arcadeCell({x, y});
-            const unsigned visitedAt = visits.first[y][x];
-            if (visitedAt == mazeWall) {
-                drawArcadeTile(pixels, cell, 9, wall);
-                hline(pixels, cell.x - 6, cell.x + 6, cell.y - 7, wallLight);
-            } else if (visitedAt > step) {
-                spark(pixels, cell.x, cell.y, 3, crystal);
+constexpr int mazeTileSize = 18;
+
+Point mazeCell(int column, int row) {
+    constexpr int offset = center - ArcadeMaze::side / 2 * mazeTileSize;
+    return {offset + column * mazeTileSize, offset + row * mazeTileSize};
+}
+
+Point mazePosition(ArcadeMaze::Motion motion, float fraction) {
+    using ArcadeMaze::side;
+    return between(mazeCell(motion.from % side, motion.from / side),
+                   mazeCell(motion.to % side, motion.to / side), fraction);
+}
+
+bool mazeBorder(char tile) {
+    return tile == '#' || tile == ' ';
+}
+
+void drawMazeBoard(uint16_t *pixels, const ArcadeMaze::Round &round, uint32_t elapsedMs, float opacity) {
+    const bool powered = round.step < round.poweredUntil;
+    const bool cleared = round.pause == ArcadeMaze::Pause::Cleared;
+    const uint16_t wall = lcdColor(litColor(0x0C2431, opacity));
+    const uint16_t edge = lcdColor(litColor(cleared ? 0xFFE293 : powered ? 0x6DE5D2 : 0x407F98, opacity));
+    const uint32_t pellet = litColor(0xEBB887, opacity * 0.78f);
+    const float pulse = 0.81f + 0.19f * std::sin(elapsedMs * 0.012f);
+    const uint32_t charge = litColor(0x8EFFDE, opacity * pulse);
+    constexpr int half = mazeTileSize / 2;
+    for (int y = 0; y < ArcadeMaze::side; ++y) {
+        for (int x = 0; x < ArcadeMaze::side; ++x) {
+            const auto [cx, cy] = mazeCell(x, y);
+            const char tile = ArcadeMaze::tile(x, y);
+            if (tile == '#') {
+                for (int row = cy - half; row < cy + half; ++row) {
+                    hline(pixels, cx - half, cx + half - 1, row, wall);
+                }
+            } else if (tile != ' ') {
+                const int left = cx - half, right = cx + half - 1;
+                const int top = cy - half, bottom = cy + half - 1;
+                if (mazeBorder(ArcadeMaze::tile(x, y - 1))) hline(pixels, left, right, top, edge);
+                if (mazeBorder(ArcadeMaze::tile(x, y + 1))) hline(pixels, left, right, bottom, edge);
+                if (mazeBorder(ArcadeMaze::tile(x - 1, y))) stroke(pixels, left, top, 0, bottom - top, edge);
+                if (mazeBorder(ArcadeMaze::tile(x + 1, y))) stroke(pixels, right, top, 0, bottom - top, edge);
+
+                const char pickup = round.pickups[y * ArcadeMaze::side + x];
+                if (pickup == '.') {
+                    ellipse(pixels, cx, cy, 2, 2, pellet);
+                } else if (pickup == 'o') {
+                    spark(pixels, cx, cy, 6, charge);
+                    ellipse(pixels, cx, cy, 2, 2, charge);
+                }
             }
         }
     }
+}
 
-    for (unsigned offset : {mazeRoute.length / 3, mazeRoute.length * 5 / 8}) {
-        const Point scout = arcadeRoutePosition(mazeRoute, step + offset, fraction);
-        for (int row = -6; row <= 6; ++row) {
-            const int wide = 7 - std::abs(row);
-            hline(pixels, scout.x - wide, scout.x + wide, scout.y + row,
-                   lcdColor(litColor(0xBE78ED, opacity)));
+void drawMazeHud(uint16_t *pixels, const ArcadeMaze::Round &round, float opacity) {
+    struct Segment { int x; int y; int dx; int dy; };
+    constexpr Segment segments[] = {
+        {1, 0, 5, 0}, {7, 1, 0, 5}, {7, 8, 0, 5}, {1, 14, 5, 0},
+        {0, 8, 0, 5}, {0, 1, 0, 5}, {1, 7, 5, 0},
+    };
+    unsigned score = round.score;
+    for (int index = 4; index >= 0; --index) {
+        const uint8_t mask = digitMasks[score % 10];
+        const uint16_t color = lcdColor(litColor(0xC8EAEB, opacity * (score == 0 ? 0.48f : 1.0f)));
+        for (unsigned i = 0; i < sizeof(segments) / sizeof(*segments); ++i) {
+            const auto &segment = segments[i];
+            if (mask & (1u << i)) {
+                stroke(pixels, center - 25 + index * 11 + segment.x, 33 + segment.y,
+                       segment.dx, segment.dy, color);
+            }
         }
-        hline(pixels, scout.x - 3, scout.x + 3, scout.y, lcdColor(litColor(0xFBC4FF, opacity)));
+        score /= 10;
     }
-    const Point runner = arcadeRoutePosition(mazeRoute, step, fraction);
-    ellipse(pixels, runner.x, runner.y, 8, 8, litColor(0x63D6E4, opacity));
-    ellipse(pixels, runner.x, runner.y, 5, 4, litColor(0x194462, opacity));
-    hline(pixels, runner.x - 3, runner.x + 3, runner.y, lcdColor(litColor(0xC1FEF1, opacity)));
+    const uint16_t energyTrack = lcdColor(litColor(0x244651, opacity));
+    hline(pixels, center - 26, center + 26, 54, energyTrack);
+    if (round.step < round.poweredUntil) {
+        const uint16_t energy = lcdColor(litColor(0x85FFE0, opacity));
+        const int length = 52 * (round.poweredUntil - round.step) / ArcadeMaze::powerSteps;
+        hline(pixels, center - 26, center - 26 + length, 54, energy);
+    }
+    for (unsigned i = 0; i < ArcadeMaze::startingLives; ++i) {
+        const uint16_t lamp = lcdColor(litColor(i < round.lives ? 0xFFA961 : 0x382B2E, opacity));
+        for (int row = 317; row <= 321; ++row) {
+            const int x = center - 14 + 14 * static_cast<int>(i);
+            hline(pixels, x - 4, x + 4, row, lamp);
+        }
+    }
+}
+
+void drawMazeRunner(uint16_t *pixels, ArcadeMaze::Motion motion, float fraction, uint32_t elapsedMs,
+                    bool powered, float opacity) {
+    const Point position = mazePosition(motion, fraction);
+    constexpr Point axes[] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+    const Point axis = axes[static_cast<unsigned>(motion.facing)];
+    const auto panel = [&](int start, int end, int side, uint16_t color) {
+        stroke(pixels, position.x + axis.x * start - axis.y * side,
+               position.y + axis.y * start + axis.x * side,
+               axis.x * (end - start), axis.y * (end - start), color);
+    };
+    const uint16_t body = lcdColor(litColor(0xE8965B, opacity));
+    const uint16_t rim = lcdColor(litColor(powered ? 0x9EFFD9 : 0xFFE0A6, opacity));
+    const uint16_t visor = lcdColor(litColor(0x603B40, opacity));
+    const int opening = 2 + static_cast<int>((elapsedMs / 58) % 3);
+    for (int side = -4; side <= 4; ++side) {
+        panel(-6, 3, side, body);
+    }
+    panel(-5, 4, -5, rim);
+    panel(-5, 4, 5, rim);
+    panel(-2, 0, -2, visor);
+    panel(-2, 0, 2, visor);
+    panel(3, 7, -opening, rim);
+    panel(3, 7, opening, rim);
+}
+
+void drawMazeDemo(uint16_t *pixels, uint32_t elapsedMs, float opacity) {
+    using ArcadeMaze::Pause;
+    const auto &round = ArcadeMaze::advance(elapsedMs);
+    const float fraction = static_cast<float>(elapsedMs % ArcadeMaze::stepMs) / ArcadeMaze::stepMs;
+    const bool powered = round.step < round.poweredUntil;
+    drawMazeBoard(pixels, round, elapsedMs, opacity);
+    drawMazeHud(pixels, round, opacity);
+    constexpr uint32_t tints[] = {0xF4839E, 0xC4A0FF, 0x70D5F9};
+    for (unsigned i = 0; i < ArcadeMaze::droneCount; ++i) {
+        const auto &drone = round.drones[i];
+        const Point position = mazePosition(drone.motion, fraction);
+        if (drone.returning) {
+            spark(pixels, position.x, position.y, 4, litColor(0xC7F5F7, opacity));
+        } else {
+            const bool fading = powered && round.poweredUntil - round.step < 8 && (round.step % 2);
+            const uint32_t tint = powered && !fading ? 0x537F9A : tints[i];
+            const float light = round.step < drone.releaseAt ? opacity * 0.42f : opacity;
+            const uint16_t shell = lcdColor(litColor(tint, light));
+            const uint16_t eye = lcdColor(litColor(0xF7EFF0, light));
+            for (int row = -5; row <= 5; ++row) {
+                const int width = 8 - std::abs(row);
+                hline(pixels, position.x - width, position.x + width, position.y + row, shell);
+            }
+            hline(pixels, position.x - 3, position.x + 3, position.y, eye);
+            hline(pixels, position.x - 2, position.x - 2, position.y + 1, eye);
+            hline(pixels, position.x + 2, position.x + 2, position.y + 1, eye);
+        }
+    }
+    if (round.pause == Pause::Hit) {
+        const uint32_t sinceHit = (ArcadeMaze::hitSteps - (round.resumeAt - round.step)) * ArcadeMaze::stepMs
+            + elapsedMs % ArcadeMaze::stepMs;
+        if (sinceHit < 600) {
+            drawArcadeBurst(pixels, mazePosition(round.runner, fraction), sinceHit, opacity);
+        }
+    } else {
+        drawMazeRunner(pixels, round.runner, fraction, elapsedMs, powered, opacity);
+    }
 }
 
 void drawSnakeDemo(uint16_t *pixels, uint32_t elapsedMs, float opacity) {
@@ -856,10 +1169,10 @@ void Avatar::renderArcade(uint16_t *pixels, ArcadeGame game, uint32_t elapsedMs)
 }
 
 void Avatar::renderClock(uint16_t *pixels, int hour, int minute, ClockBell bell, uint32_t bellTimeMs,
-                         SeasonFrame weather, SantaFrame santa) {
+                         SeasonFrame weather, VisitorFrame visitor) {
     std::memset(pixels, 0, size * size * sizeof(uint16_t));
     drawSeason(pixels, weather);
-    drawSanta(pixels, santa);
+    drawClockVisitor(pixels, visitor);
     constexpr int top = center - 39;
     constexpr uint32_t clockColor = 0xB6DACB;
     constexpr uint16_t color = lcdColor(clockColor);

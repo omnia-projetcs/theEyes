@@ -15,7 +15,8 @@ constexpr uint32_t arcadeIntervalMs = 5 * 60 * 1000;
 constexpr uint32_t arcadeFrameIntervalMs = 65;
 static_assert(Avatar::arcadeDurationMs < arcadeIntervalMs);
 constexpr uint32_t seasonIntervalMs = 3 * 60 * 1000;
-constexpr uint32_t santaIntervalMs = 30 * 1000;
+constexpr uint32_t visitorIntervalMs = 30 * 1000;
+static_assert(Avatar::visitorDurationMs < visitorIntervalMs);
 constexpr uint32_t clockOverlayFrameIntervalMs = 65;
 uint16_t *frame = nullptr;
 Avatar::State state = Avatar::State::Idle;
@@ -31,9 +32,8 @@ Avatar::ArcadeGame displayedArcadeGame = Avatar::ArcadeGame::Count;
 Avatar::ClockBell displayedBell = Avatar::ClockBell::Hidden;
 uint32_t displayedBellTime = 0;
 uint32_t displayedSeasonTime = UINT32_MAX;
-uint32_t displayedSantaTime = Avatar::santaDurationMs;
-uint32_t santaPassNumber = 0;
-Avatar::SantaFrame santaFrame{Avatar::santaDurationMs, Avatar::santaDirections};
+Avatar::VisitorFrame displayedVisitor;
+uint32_t visitorPassNumber = 0;
 bool autoSleep = false;
 bool ready = false;
 char command[((ImaAdpcm::packetBytes + 2) / 3) * 4 + 40] = {}; // Base64 plus command header.
@@ -59,7 +59,7 @@ void selectState(Avatar::State next) {
     lastFrameTime = UINT32_MAX;
     displayedMinute = -1;
     displayedArcadeTime = UINT32_MAX;
-    santaPassNumber = 0;
+    visitorPassNumber = 0;
     Serial.printf("theEyes state=%s\n", Avatar::name(state));
 }
 
@@ -231,41 +231,44 @@ void loop() {
                     ? phase / clockOverlayFrameIntervalMs * clockOverlayFrameIntervalMs
                     : UINT32_MAX;
                 const uint32_t clockAge = sleeping ? elapsed - Avatar::sleepDurationMs : 0;
-                const uint32_t santaPhase = clockAge % santaIntervalMs;
-                const bool animateSanta = !ringing && local.tm_mon == 11 && clockAge >= santaIntervalMs
-                    && santaPhase < Avatar::santaDurationMs;
-                const uint32_t santaTime = animateSanta
-                    ? santaPhase / clockOverlayFrameIntervalMs * clockOverlayFrameIntervalMs
-                    : Avatar::santaDurationMs;
-                const uint32_t santaPass = clockAge / santaIntervalMs;
-                const bool newSantaPass = animateSanta && santaPassNumber != santaPass;
-                if (newSantaPass) {
-                    santaPassNumber = santaPass;
+                const uint32_t visitorPhase = clockAge % visitorIntervalMs;
+                Avatar::VisitorFrame visitor = displayedVisitor;
+                visitor.visitor = !ringing && clockAge >= visitorIntervalMs && visitorPhase < Avatar::visitorDurationMs
+                    ? Avatar::visitorForMonth(local.tm_mon)
+                    : Avatar::ClockVisitor::None;
+                const bool visiting = visitor.visitor != Avatar::ClockVisitor::None;
+                visitor.elapsedMs = visiting
+                    ? visitorPhase / clockOverlayFrameIntervalMs * clockOverlayFrameIntervalMs
+                    : Avatar::visitorDurationMs;
+                const uint32_t visitorPass = clockAge / visitorIntervalMs;
+                const bool newVisitorPass = visiting && visitorPassNumber != visitorPass;
+                if (newVisitorPass) {
+                    visitorPassNumber = visitorPass;
                     const uint32_t random = esp_random();
                     constexpr int pathsPerEdge = 2;
-                    constexpr int edgeCount = Avatar::santaDirections / pathsPerEdge;
-                    const int previousEdge = santaFrame.direction / pathsPerEdge;
+                    constexpr int edgeCount = Avatar::visitorDirections / pathsPerEdge;
+                    const int previousEdge = visitor.direction / pathsPerEdge;
                     const int edge = previousEdge < edgeCount
                         ? (previousEdge + 1 + random % (edgeCount - 1)) % edgeCount
                         : random % edgeCount;
-                    santaFrame.direction = edge * pathsPerEdge + (random >> 4) % pathsPerEdge;
-                    santaFrame.laneOffset = static_cast<int>((random >> 8) % 13) - 6;
+                    visitor.direction = edge * pathsPerEdge + (random >> 4) % pathsPerEdge;
+                    visitor.laneOffset = static_cast<int>((random >> 8) % 13) - 6;
                 }
                 if (minute != displayedMinute || bell != displayedBell || bellTime != displayedBellTime
-                    || seasonTime != displayedSeasonTime || santaTime != displayedSantaTime || newSantaPass
+                    || seasonTime != displayedSeasonTime || visitor.elapsedMs != displayedVisitor.elapsedMs
+                    || visitor.visitor != displayedVisitor.visitor || newVisitorPass
                     || microphoneChanged) {
                     const Avatar::SeasonFrame weather = animateSeason
                         ? Avatar::SeasonFrame{Avatar::seasonForMonth(local.tm_mon), seasonTime}
                         : Avatar::SeasonFrame{};
-                    santaFrame.elapsedMs = santaTime;
-                    Avatar::renderClock(frame, local.tm_hour, local.tm_min, bell, bellTime, weather, santaFrame);
+                    Avatar::renderClock(frame, local.tm_hour, local.tm_min, bell, bellTime, weather, visitor);
                     drawFrame(pcMicrophoneStreaming);
                     if (ready) {
                         displayedMinute = minute;
                         displayedBell = bell;
                         displayedBellTime = bellTime;
                         displayedSeasonTime = seasonTime;
-                        displayedSantaTime = santaTime;
+                        displayedVisitor = visitor;
                     }
                 }
                 lastDraw = drawAt;

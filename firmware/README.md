@@ -16,11 +16,13 @@ After one minute of inactivity, Bob closes his eyes and shows the time in Paris.
 
 After three minutes of inactivity, a five-second translucent animation appears behind the clock. It repeats every three minutes while Bob stays asleep. The clock month determines the effect. Bob shows snow from December through February, rain from March through May, sun from June through August, and falling leaves from September through November.
 
-In December, a translucent Santa runs across the display with a bag of gifts every thirty seconds while the clock is visible. Each pass lasts three seconds and starts from a different edge than the previous one.
+While the clock is visible, a translucent seasonal visitor crosses behind it every thirty seconds. Each pass lasts three seconds and starts from a different edge than the previous one. A little elf runs past from March through May, a flock of swallows flies by from June through August, and a squirrel bounds across in September and November. In October, the Grim Reaper glides by with a sickle. Santa runs across with a bag of gifts in December.
 
-![Animated excerpts from the space, crystal maze, and snake demos](../docs/images/arcade-demos.gif)
+![Animated excerpts from the space, maze, and snake demos](../docs/images/arcade-demos.gif)
 
-After five minutes of inactivity, Bob shows the space demo for one minute and returns to the clock. Every five minutes, the next demo starts, cycling through space, crystal maze, and snake. Each demo is followed by four minutes of clock display. Tap to wake Bob during a demo. A ringing alarm takes over the screen.
+After five minutes of inactivity, Bob shows the space demo for one minute and returns to the clock. Every five minutes, the next demo starts, cycling through space, maze chase, and snake. Each demo is followed by four minutes of clock display. Tap to wake Bob during a demo. A ringing alarm takes over the screen.
+
+In the maze chase, a rover collects pellets while three drones try to catch it. Power cells let the rover tag the drones and send them back to their starting points. The demo tracks score and lives, refills the maze when the rover clears it, and starts a fresh game after the last life is lost.
 
 ## Talk to Bob
 
