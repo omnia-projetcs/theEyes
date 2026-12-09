@@ -1,9 +1,9 @@
 """Expose Bob's microphone as a PipeWire audio source."""
 
 from array import array
-from contextlib import ExitStack, suppress
+from contextlib import suppress
 import fcntl
-from pathlib import Path
+from fractions import Fraction
 import shutil
 import socket
 import subprocess
@@ -11,19 +11,22 @@ from termios import FIONREAD
 from threading import Event, Lock, Thread
 import time
 
+import av
+
 
 class PcMicrophone:
     def __init__(self, rate):
         self.rate = rate
         self.block_bytes = rate * 2 // 50
         self.pw_cat = shutil.which("pw-cat")
-        self.pipewire = shutil.which("pipewire")
         self.stdbuf = shutil.which("stdbuf")
         self.stopping = Event()
         self.in_use = Event()
         self.thread = None
         self.lock = Lock()
         self.pcm = bytearray()
+        self.call_filter = None
+        self.call_filter_failed = False
 
     def start(self):
         if self.pw_cat and self.thread is None:
@@ -38,15 +41,73 @@ class PcMicrophone:
     def discard(self):
         with self.lock:
             self.pcm.clear()
+            self.call_filter = None
 
     def push(self, pcm):
         with self.lock:
-            if self.in_use.is_set():
-                self.pcm.extend(pcm)
-                # Limit latency when USB delivers several blocks at once.
-                overflow = len(self.pcm) - 6 * self.block_bytes
-                if overflow > 0:
-                    del self.pcm[:overflow]
+            if not self.in_use.is_set():
+                return
+            if not self.call_filter_failed:
+                pcm = self.filter_for_call(pcm)
+            self.pcm.extend(pcm)
+            # Limit latency when USB delivers several blocks at once.
+            overflow = len(self.pcm) - 6 * self.block_bytes
+            if overflow > 0:
+                del self.pcm[:overflow]
+
+    def filter_for_call(self, pcm):
+        try:
+            if self.call_filter is None:
+                self.call_filter = self.create_call_filter()
+            frame = av.AudioFrame(format="s16", layout="mono", samples=len(pcm) // 2)
+            frame.sample_rate = self.rate
+            frame.planes[0].update(pcm)
+            self.call_filter.push(frame)
+            output = self.call_filter.pull()
+        except av.error.BlockingIOError:
+            # The filters buffer a short window before returning the first block.
+            return b""
+        except (av.error.FFmpegError, ValueError) as exc:
+            self.call_filter = None
+            self.call_filter_failed = True
+            print(f"Filtre du micro de Bob indisponible ({exc}). Le micro utilise le signal brut.", flush=True)
+            return pcm
+        return bytes(output.planes[0])[:output.samples * 2]
+
+    def create_call_filter(self):
+        graph = av.filter.Graph()
+        if hasattr(graph, "threads"):
+            graph.threads = 1
+        nodes = (
+            graph.add_abuffer(
+                sample_rate=self.rate, format="s16", layout="mono", time_base=Fraction(1, self.rate),
+            ),
+            graph.add("highpass", "f=70"),
+            graph.add("afftdn", "nr=4:nf=-59:gs=8"),
+            # A narrow cut targets the room tone measured near 315 Hz.
+            graph.add("equalizer", "f=315:t=q:w=7:g=-4"),
+            graph.add("equalizer", "f=420:t=q:w=0.9:g=-2.5"),
+            graph.add("equalizer", "f=2450:t=q:w=0.85:g=6.5"),
+            graph.add("volume", "8dB"),
+            graph.add("acompressor", "threshold=0.15:ratio=1.7:attack=12:release=95:knee=2:makeup=1"),
+            # Balance the strong low mids measured with Bob inside the printed globe.
+            graph.add("equalizer", "f=525:t=q:w=1.15:g=-4.5"),
+            graph.add("equalizer", "f=1350:t=q:w=0.9:g=4.5"),
+            # Lift quiet speech while using unity gain at the noise floor.
+            graph.add(
+                "compand",
+                "attacks=0.006:decays=0.05:points=-90/-90|-50/-50|-45/-45|-39/-31|-31/-22|-22/-17|-12/-11|0/0:"
+                "soft-knee=3:volume=-65",
+            ),
+            graph.add("alimiter", "limit=0.5:level=0:latency=1"),
+            graph.add("aformat", "sample_fmts=s16"),
+            graph.add("asetnsamples", f"n={self.block_bytes // 2}:p=0"),
+            graph.add("abuffersink"),
+        )
+        for source, target in zip(nodes, nodes[1:]):
+            source.link_to(target)
+        graph.configure()
+        return graph
 
     def run(self):
         while not self.stopping.is_set():
@@ -59,45 +120,10 @@ class PcMicrophone:
                 self.discard()
             self.stopping.wait(10)
 
-    def start_echo_filter(self, cleanup):
-        config = Path(__file__).resolve().with_name("pc_echo_cancel.conf")
-        if self.pipewire:
-            try:
-                process = subprocess.Popen([self.pipewire, "-c", str(config)], stdin=subprocess.DEVNULL)
-            except OSError as exc:
-                print(f"Filtre audio de Bob indisponible ({exc}).", flush=True)
-                return None
-            cleanup.callback(self.stop_echo_filter, process)
-            if not self.stopping.wait(0.25) and process.poll() is None:
-                return process
-        if not self.stopping.is_set():
-            print("Filtre audio de Bob indisponible. Le micro utilise le signal brut.", flush=True)
-        return None
-
-    @staticmethod
-    def stop_echo_filter(process):
-        with suppress(ProcessLookupError):
-            process.terminate()
-        try:
-            process.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-
     def publish(self):
-        with ExitStack() as cleanup:
-            echo_filter = self.start_echo_filter(cleanup)
-            if not self.stopping.is_set():
-                self.publish_source(echo_filter)
-
-    def publish_source(self, echo_filter):
         command = [self.pw_cat] if not self.stdbuf else [self.stdbuf, "-i0", self.pw_cat]
-        if echo_filter is not None:
-            properties = ('{media.class=Audio/Source node.name=theeyes-microphone-raw '
-                          'node.description="Bob (USB, brut)" priority.session=0}')
-        else:
-            properties = ('{media.class=Audio/Source node.name=theeyes-microphone '
-                          'node.description="Bob (USB)" priority.session=1}')
+        properties = ('{media.class=Audio/Source node.name=theeyes-microphone '
+                      'node.description="Bob (USB)" priority.session=1}')
         reader, writer = socket.socketpair()
         with reader, writer:
             writer.setblocking(False)
@@ -107,7 +133,7 @@ class PcMicrophone:
                 "--format", "s16", "--latency", "30ms", "--properties", properties, "-",
             ], stdin=reader) as source:
                 try:
-                    self.feed_source(reader, writer, source, echo_filter)
+                    self.feed_source(reader, writer, source)
                 finally:
                     # EOF also releases pw-cat if it is waiting for a full audio buffer.
                     writer.shutdown(socket.SHUT_WR)
@@ -116,15 +142,13 @@ class PcMicrophone:
                     except subprocess.TimeoutExpired:
                         source.kill()
 
-    def feed_source(self, reader, writer, source, echo_filter):
+    def feed_source(self, reader, writer, source):
         buffered_bytes = array("i", [0])
         last_buffered = 0
         last_read = 0.0
         silence = bytes(self.block_bytes)
         buffer_limit = 3 * self.block_bytes
         while source.poll() is None and not self.stopping.wait(0.005 if self.in_use.is_set() else 0.02):
-            if echo_filter is not None and echo_filter.poll() is not None:
-                return
             fcntl.ioctl(reader, FIONREAD, buffered_bytes)
             buffered = buffered_bytes[0]
             now = time.monotonic()

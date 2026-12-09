@@ -54,31 +54,15 @@ During playback, tap the screen or press **BOOT** to talk to Bob. Alarms also ta
 
 ## Use Bob as a PC microphone
 
-Connect Bob over USB and run the voice service on Linux with PipeWire and `pw-cat`. If your board needs USB microphone support, follow the [firmware flashing instructions](#build-and-flash) first. Select **Bob (USB)** under **Input** in your sound settings or in the app that needs a microphone. Select **Bob (USB)** under **Output** to use Bob's speaker at the same time. Both streams are mono.
+Connect Bob over USB and run the voice service on Linux with PipeWire and `pw-cat`. If your board needs USB microphone support, follow the [firmware flashing instructions](#build-and-flash) first. Select **Bob (USB)** under **Input** in your sound settings or in the app that needs a microphone. The mono input lightly reduces background noise and raises quieter speech. A limiter protects against clipping. Select **Bob (USB)** under **Output** to use Bob's speaker at the same time.
 
 Bob sends microphone audio while an app is using the input. An amber dot at the top of the display shows when the PC microphone is active, including during simultaneous PC audio playback. Bob still shows the clock and idle animations while the PC uses the microphone. Conversations, alarms, and local MP3 playback take priority. The PC input resumes automatically when Bob is available again.
 
-### Echo cancellation and noise reduction
-
-When PipeWire's WebRTC echo cancellation module is available, the voice service uses audio routed to the **Bob (USB)** output as the echo reference and reduces background noise on the microphone input. **Bob (USB, brut)** exposes the raw signal for comparison. If the filter cannot start, the **Bob (USB)** input provides the raw signal and the voice service logs the failure. [PipeWire echo cancellation](https://pipewire.pages.freedesktop.org/pipewire/page_module_echo_cancel.html)
-
-PC playback through Bob fades down by 9 dB while an app uses his microphone and returns to the previous level when capture stops.
-
-### Use headphones during a call
-
-Select **Bob (USB, casque)** as the microphone and your headphones as the output. This input applies RNNoise directly to Bob's microphone to reduce keyboard noise and other background sounds. If you use Bob's speaker, choose **Bob (USB)** for the input and output so the microphone can use the speaker signal for echo cancellation.
-
-On Linux, install the RNNoise LADSPA plugin and start the headset filter with `pipewire -c "$PWD/voice/pc_headset_filter.conf"` from the project root. Set `LADSPA_PATH` to the directory containing `librnnoise_ladspa.so` if you installed it outside the system LADSPA directories. Keep Bob's voice service running so the filter can use **Bob (USB, brut)** as its input. [RNNoise LADSPA releases](https://github.com/werman/noise-suppression-for-voice/releases)
-
-### Test microphone filtering
-
-Run the test from the project root with the voice service running and `pw-cat` and `pw-dump` available. Check that both microphone inputs appear in PipeWire and pause other audio on Bob. The test plays a seven-second signal with brief pauses through Bob's speaker and captures both inputs in memory.
+For stronger speech isolation in calls, start the **Bob (USB, voix)** input from the project root and select it as the microphone in your call app. Keep Bob's voice service running. `LADSPA_PATH` should include the directories containing `librnnoise_ladspa.so` and `fast_lookahead_limiter_1913.so` from the SWH plugins.
 
 ```bash
-.runtime/voice/venv/bin/python voice/test_pc_microphone.py
+LADSPA_PATH="$PWD/.runtime/voice/ladspa:/usr/lib/ladspa" pipewire -c "$PWD/voice/pc_voice_filter.conf"
 ```
-
-The test reports the reduction in speaker echo during playback and in room noise while the speaker is quiet. Both inputs hear the same playback at the reduced duplex volume, so the results measure the microphone filter's effect. The test requires at least **3 dB** of echo reduction. Measurements vary with volume, placement, and room acoustics.
 
 ## Email and Discord notifications
 

@@ -957,8 +957,8 @@ def find_port(explicit):
 def serve(port, models, notifications=None, *, configure_usb_access=False):
     last_error = None
     # Keep the PipeWire nodes and their app links alive across USB reconnects.
-    with (contextlib.closing(PcMicrophone(RATE)) as pc_microphone,
-          contextlib.closing(PcSpeaker(RATE, MUSIC_BLOCK_BYTES, pc_microphone.in_use)) as pc_speaker):
+    with (contextlib.closing(PcSpeaker(RATE, MUSIC_BLOCK_BYTES)) as pc_speaker,
+          contextlib.closing(PcMicrophone(RATE)) as pc_microphone):
         while True:
             try:
                 path = find_port(port)

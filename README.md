@@ -5,7 +5,7 @@ Bob is a voice assistant with an animated face on a round display. He speaks Eng
 ![Bob's round display animating the listening, thinking, and speaking states](docs/images/voice-animations.gif)
 
 - Tap the screen or press **BOOT** to talk to Bob. Press again to end the recording.
-- Ask Bob to play MP3s or set an alarm. On Linux, select **Bob (USB)** as your speaker and microphone. The microphone uses echo cancellation and noise reduction when PipeWire's WebRTC module is available. [PC audio setup and microphone test](firmware/README.md#use-bob-as-a-pc-microphone)
+- Ask Bob to play MP3s or set an alarm. On Linux, select **Bob (USB)** as your speaker and microphone. [PC audio setup](firmware/README.md#use-bob-as-a-pc-microphone)
 - After one minute of inactivity, Bob displays the time in Paris. Seasonal effects and arcade demos appear while Bob is idle.
 - Enable voice alerts for new IMAP email and Discord messages. [Notification setup](firmware/README.md#email-and-discord-notifications)
 
