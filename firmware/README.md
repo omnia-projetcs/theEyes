@@ -64,15 +64,21 @@ When PipeWire's WebRTC echo cancellation module is available, the voice service 
 
 PC playback through Bob fades down by 9 dB while an app uses his microphone and returns to the previous level when capture stops.
 
+### Use headphones during a call
+
+Select **Bob (USB, casque)** as the microphone and your headphones as the output. This input applies RNNoise directly to Bob's microphone to reduce keyboard noise and other background sounds. If you use Bob's speaker, choose **Bob (USB)** for the input and output so the microphone can use the speaker signal for echo cancellation.
+
+On Linux, install the RNNoise LADSPA plugin and start the headset filter with `pipewire -c "$PWD/voice/pc_headset_filter.conf"` from the project root. Set `LADSPA_PATH` to the directory containing `librnnoise_ladspa.so` if you installed it outside the system LADSPA directories. Keep Bob's voice service running so the filter can use **Bob (USB, brut)** as its input. [RNNoise LADSPA releases](https://github.com/werman/noise-suppression-for-voice/releases)
+
 ### Test microphone filtering
 
-Run the test from the project root with the voice service running and `pw-cat` and `pw-dump` available. Check that both microphone inputs appear in PipeWire and pause other audio on Bob. The test plays a seven-second signal through Bob's speaker and captures both inputs in memory.
+Run the test from the project root with the voice service running and `pw-cat` and `pw-dump` available. Check that both microphone inputs appear in PipeWire and pause other audio on Bob. The test plays a seven-second signal with brief pauses through Bob's speaker and captures both inputs in memory.
 
 ```bash
 .runtime/voice/venv/bin/python voice/test_pc_microphone.py
 ```
 
-The test reports the reduction in speaker echo during playback and in room noise while the speaker is quiet. Both inputs hear the same playback at the reduced duplex volume, so the results measure the microphone filter's effect. One run on the V2 board measured a **10.5 dB** reduction in speaker echo and a **13.4 dB** reduction in background noise. Measurements vary with volume, placement, and room acoustics.
+The test reports the reduction in speaker echo during playback and in room noise while the speaker is quiet. Both inputs hear the same playback at the reduced duplex volume, so the results measure the microphone filter's effect. The test requires at least **3 dB** of echo reduction. Measurements vary with volume, placement, and room acoustics.
 
 ## Email and Discord notifications
 

@@ -12,6 +12,7 @@ import numpy as np
 RATE = 16000
 RECORD_SECONDS = 12
 PLAY_SECONDS = 7
+MIN_ECHO_REDUCTION_DB = 3.0
 RAW_SOURCE = "theeyes-microphone-raw"
 FILTERED_SOURCE = "theeyes-microphone"
 SPEAKER = "theeyes-speaker"
@@ -29,7 +30,10 @@ def test_signal():
     frequencies = np.fft.rfftfreq(len(frames), 1 / RATE)
     band = ((250 < frequencies) & (frequencies < 3300)) / np.sqrt(np.maximum(frequencies, 250))
     noise = np.fft.irfft(np.fft.rfft(noise) * band)
-    envelope = 0.3 + 0.7 * np.square(np.sin(2 * np.pi * 2.3 * seconds))
+    # Include pauses so the filter is tested on repeated speech-like starts.
+    burst = seconds % 0.73
+    envelope = np.clip(np.minimum(burst - 0.02, 0.38 - burst) / 0.025, 0, 1)
+    envelope *= 0.3 + 0.7 * np.square(np.sin(2 * np.pi * 2.3 * seconds))
     fade = np.clip(np.minimum(seconds, PLAY_SECONDS - seconds) * 10, 0, 1)
     return (noise * envelope * fade * 380 / rms(noise)).astype("<i2").tobytes()
 
@@ -109,8 +113,8 @@ def main():
         print(f"Atténuation du bruit de fond hors lecture  {noise_db:.1f} dB")
     else:
         print("Bruit de fond trop faible pour mesurer son atténuation.")
-    if echo_db <= 0:
-        raise RuntimeError("Aucune réduction du son du haut-parleur n’a été mesurée.")
+    if echo_db < MIN_ECHO_REDUCTION_DB:
+        raise RuntimeError(f"Atténuation du retour insuffisante ({echo_db:.1f} dB, minimum {MIN_ECHO_REDUCTION_DB:g} dB).")
 
 
 if __name__ == "__main__":
