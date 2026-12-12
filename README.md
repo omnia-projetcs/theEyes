@@ -8,6 +8,7 @@ Bob is a voice assistant with an animated face on a round display. He speaks Eng
 - Ask Bob to play MP3s or set an alarm. On Linux, select **Bob (USB)** as your speaker and microphone. [PC audio setup](firmware/README.md#use-bob-as-a-pc-microphone)
 - After one minute of inactivity, Bob displays the time in Paris. Seasonal effects and arcade demos appear while Bob is idle.
 - Enable voice alerts for new IMAP email and Discord messages. [Notification setup](firmware/README.md#email-and-discord-notifications)
+- Run `./start-daemon.sh --panel` and open [Bob's local settings](http://127.0.0.1:8765/) to configure his voice, screen, reactions, wake phrase and memory. [Companion controls](firmware/README.md#companion-controls)
 
 The animation above uses frames rendered directly from the firmware. [See the full gallery of screen views, clock effects, and arcade demos](firmware/README.md#display-and-animations).
 
@@ -59,6 +60,8 @@ Bob uses the **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN** kit, SKU **30685**, w
    If your session lacks permission to use Bob's serial port, the launcher uses `sudo` to install a persistent udev rule for that board. You may be prompted for your password the first time.
 
 The service looks for the board in `/dev/serial/by-id/`. If several boards are connected, specify Bob's port with `./start-daemon.sh --port /dev/ttyACM0`, substituting the correct path. MP3 playback requires FFmpeg. Using Bob as a PC speaker or microphone requires PipeWire and `pw-cat`. [Voice service usage and diagnostics](firmware/README.md#talk-to-bob)
+
+The same service provides both **Bob (USB)** audio devices. Use `--cpu` to keep Whisper and Qwen off the GPU, or `--audio-only` for the speaker and microphone without loading the models. Both flags work with `--panel`. Run only one instance per board. The service must stay running while you use the USB audio devices.
 
 ## Project layout
 

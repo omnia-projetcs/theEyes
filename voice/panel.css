@@ -1,0 +1,127 @@
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#f5f5f7, #18181a);
+  --surface: light-dark(white, #252527);
+  --ink: light-dark(#1d1d1f, #f8f8fa);
+  --muted: light-dark(#63636b, #b4b4ba);
+  --line: light-dark(#e4e4e8, #38383c);
+  --track: light-dark(#e5e5ea, #36363a);
+  --accent: light-dark(#0068d3, #0071e3);
+  --good: light-dark(#197545, #7be5a6);
+  --danger: light-dark(#b32922, #ff9890);
+  font: 15px/1.42 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  background: var(--canvas);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, fieldset { margin: 0 }
+[hidden] { display: none !important }
+body { margin: auto; width: min(100% - 64px, 1000px); padding-bottom: 48px }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.icons { position: absolute; width: 0; height: 0 }
+header, .brand, #connection, .heading, h3, .actions, .ports div, .group > label, form, .metric {
+  display: flex; align-items: center; gap: 12px;
+}
+header, .heading, .group > label, form, .metric { justify-content: space-between }
+header { height: 76px; border-bottom: 1px solid var(--line) }
+.brand { font-size: 19px; font-weight: 680; letter-spacing: -.7px; gap: 9px }
+.brand i { display: flex; align-items: center; justify-content: center; gap: 4px; background: #191b1d; border-radius: 50%; width: 28px; height: 28px }
+.brand i::before, .brand i::after { content: ""; height: 11px; width: 5px; background: #c5f8df; border-radius: 90% }
+#connection { font-size: 13px; color: var(--muted); gap: 7px }
+#connection::before { content: ""; width: 8px; height: 8px; background: currentColor; border-radius: 50% }
+#connection.online, #saved, .ports .active { color: var(--good) }
+main { display: grid; grid-template-columns: minmax(264px, 34%) 1fr; gap: clamp(32px, 7vw, 104px); margin: 54px 0 }
+aside { text-align: center; position: sticky; top: 28px; align-self: start }
+.preview { margin: 27px auto 34px; width: min(82%, 252px) }
+.shell, .glass { aspect-ratio: 1; border-radius: 50% }
+.shell {
+  padding: 3.8%; background: linear-gradient(150deg,#777e83 0%, #272a2e 25%, #090b0e 62%, #46494d 90%);
+  box-shadow: inset 0 1px 2px #ffffff90, inset 0 -3px 4px #000b, 0 20px 34px -16px #0f141f60, 0 6px 12px -5px #0f141f55;
+}
+.glass { display: flex; align-items: center; justify-content: center; gap: 16%; position: relative; background: radial-gradient(ellipse at 38% -5%,#292d31, #080a0c 46%, black 70%); box-shadow: inset 0 0 6px #ffffff32 }
+.glass b { background: linear-gradient(155deg,#fff1,transparent),var(--eye,#c5f8df); width: 19%; height: 33%; margin-bottom: 8%; border-radius: 100%; animation: blink 5s infinite; transition: translate .3s }
+.glass.sky { --eye: #99dfff }
+.glass.lilac { --eye: #d3bdff }
+.glass.peach { --eye: #ffd1ad }
+.glass[data-mood] b { animation: none }
+.glass[data-mood=curious] b { translate: 35% -10% }
+.glass[data-mood=work] b { background: #c1e8ff; transform: scaleY(.65) }
+.glass[data-mood=success] b { background: #f0ffca; translate: 0 -16%; transform: scaleY(.78) }
+.glass[data-mood=worried] b { background: #ffcfc1; transform: scaleY(.65) }
+.glass[data-mood=hot] b { background: #ffdc97; transform: scaleY(.55) }
+.glass[data-mood=hot]::after { content: ""; width: 4%; height: 8%; background: #8de4ff; border-radius: 50%; position: absolute; top: 32%; right: 15% }
+.glass[data-mood=yawn] b { transform: scaleY(.2) }
+.glass[data-mood] span { position: absolute; top: 68%; width: 10%; height: 6%; border-radius: 50% }
+.glass[data-mood=success] span { border-bottom: 2px solid #f0ffca }
+.glass[data-mood=worried] span { border-top: 2px solid #ffcfc1 }
+.glass[data-mood=yawn] span { background: #accacf; height: 12% }
+@keyframes blink { 0%, 46%, 50%, 100% { transform: scaleY(1) } 48% { transform: scaleY(.09) } }
+h1, h2 { font-size: 32px; font-weight: 660; letter-spacing: -1.2px }
+h3 { font-weight: 610; font-size: 16px; margin: 26px 4px 11px; gap: 8px }
+p, small, output { display: block; color: var(--muted); font-size: 13px; font-weight: 400 }
+.page > p { margin: 12px 4px }
+#subtitle { font-size: 14px; margin-top: 3px }
+.ports { display: flex; flex-direction: column; gap: 12px; max-width: 265px; margin: 25px auto 0; padding: 20px 4px; border-block: 1px solid var(--line); font-size: 14px }
+.ports strong { margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 500 }
+meter { width: 80% }
+section, aside, label, .group, form { min-width: 0 }
+fieldset { padding: 0; border: 0; min-inline-size: 0 }
+nav { display: flex; background: var(--track); border-radius: 12px; padding: 4px; margin-top: 20px }
+button, select, input { font: inherit; color: inherit; border: 0; margin: 0; cursor: pointer; min-width: 0 }
+button, select, input[type=time] { font-size: 14px; padding: 9px 14px; background: var(--surface); border-radius: 9px; font-weight: 530 }
+nav button { flex: 1; background: transparent; padding: 9px 4px; color: var(--muted) }
+nav [aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px #0002 }
+.group { background: var(--surface); border-radius: 16px; padding: 0 20px; border: 1px solid var(--line) }
+.group > label, .metric, form { padding: 17px 0; font-weight: 530 }
+.group > * + * { border-top: 1px solid var(--line) }
+label span { max-width: 88% }
+label small { margin-top: 3px }
+input[role=switch] { flex: none; width: 46px; height: 27px; padding: 3px; border-radius: 14px; appearance: none; background: light-dark(#c6c6ce,#55555c); transition: background .16s }
+input[role=switch]::after { display: block; content: ""; width: 21px; height: 21px; border-radius: 50%; background: white; transition: transform .16s; box-shadow: 0 1px 3px #0003 }
+input:checked { background: var(--accent) }
+input:checked::after { transform: translateX(19px) }
+input[type=range] { width: 35%; margin-left: auto; accent-color: var(--accent) }
+output { min-width: 60px; text-align: right }
+select, input[type=time] { background: var(--canvas); max-width: 54% }
+input[type=time] { width: 110px; max-width: none }
+.primary { background: var(--accent); color: white }
+.actions { gap: 8px }
+.remove { padding: 14px 0; width: 100%; text-align: left; color: var(--danger); border-radius: 0 }
+.faces { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px }
+.faces button { border: 1px solid var(--line); height: 44px }
+.metric span { color: var(--muted); font-weight: 400 }
+#error { color: var(--danger); margin: 12px 4px }
+button:hover { filter: brightness(.94) }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+:disabled { opacity: .58; cursor: default }
+@media (max-width: 840px) {
+  body { width: min(100% - 36px, 590px) }
+  header { height: 62px }
+  main { display: block; margin-top: 20px }
+  aside { position: static; display: grid; grid-template-columns: 102px 1fr; column-gap: 22px; text-align: left; align-items: center }
+  .preview { margin: 0; width: 100%; grid-row: 1 / 4 }
+  h1 { font-size: 26px }
+  h2 { font-size: 25px }
+  #subtitle { margin: 0 }
+  .ports { margin: 8px 0 0; padding: 0; border: 0; gap: 5px; width: 100%; max-width: none }
+  .ports div { gap: 6px; font-size: 13px }
+  .ports svg { width: 16px; height: 16px }
+  .heading { margin-top: 28px }
+  nav { margin-top: 12px }
+  .group { padding: 0 16px }
+  h3 { margin-top: 21px }
+  form { flex-wrap: wrap }
+  .faces { grid-template-columns: repeat(2, 1fr) }
+  .faces button, nav button { min-height: 44px }
+  input[type=range] { width: 28% }
+  label span { max-width: calc(100% - 58px) }
+  .actions { width: 100% }
+  .actions > * { flex: 1; min-height: 44px }
+}
+@media (max-width: 380px) {
+  aside { grid-template-columns: 78px 1fr; column-gap: 14px }
+  nav button { font-size: 13px }
+  .group > label { flex-wrap: wrap; gap: 7px }
+}
+@media (prefers-reduced-motion: reduce) { *, *::after { transition: none !important; animation: none !important } }

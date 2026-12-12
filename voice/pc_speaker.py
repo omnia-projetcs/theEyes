@@ -63,7 +63,8 @@ class PcSpeaker:
         self.next_attempt = now + 10
         self.close()
         self.stopping.clear()
-        properties = ('{media.class=Audio/Sink node.name=theeyes-speaker '
+        # Only run the graph while a client is connected, including on an idle desktop.
+        properties = ('{media.class=Audio/Sink node.want-driver=false node.name=theeyes-speaker '
                       'node.description="Bob (USB)" priority.session=1}')
         try:
             self.capture = subprocess.Popen([

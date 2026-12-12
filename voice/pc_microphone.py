@@ -27,6 +27,8 @@ class PcMicrophone:
         self.pcm = bytearray()
         self.call_filter = None
         self.call_filter_failed = False
+        self.profile = "globe"
+        self.peak = 0
 
     def start(self):
         if self.pw_cat and self.thread is None:
@@ -42,11 +44,13 @@ class PcMicrophone:
         with self.lock:
             self.pcm.clear()
             self.call_filter = None
+            self.peak = 0
 
     def push(self, pcm):
         with self.lock:
             if not self.in_use.is_set():
                 return
+            self.peak = max(abs(value) for value in memoryview(pcm).cast("h"))
             if not self.call_filter_failed:
                 pcm = self.filter_for_call(pcm)
             self.pcm.extend(pcm)
@@ -91,8 +95,8 @@ class PcMicrophone:
             graph.add("volume", "8dB"),
             graph.add("acompressor", "threshold=0.15:ratio=1.7:attack=12:release=95:knee=2:makeup=1"),
             # Balance the strong low mids measured with Bob inside the printed globe.
-            graph.add("equalizer", "f=525:t=q:w=1.15:g=-4.5"),
-            graph.add("equalizer", "f=1350:t=q:w=0.9:g=4.5"),
+            *((graph.add("equalizer", "f=525:t=q:w=1.15:g=-4.5"),
+               graph.add("equalizer", "f=1350:t=q:w=0.9:g=4.5")) if self.profile == "globe" else ()),
             # Lift quiet speech while using unity gain at the noise floor.
             graph.add(
                 "compand",
@@ -122,7 +126,8 @@ class PcMicrophone:
 
     def publish(self):
         command = [self.pw_cat] if not self.stdbuf else [self.stdbuf, "-i0", self.pw_cat]
-        properties = ('{media.class=Audio/Source node.name=theeyes-microphone '
+        # Only run the graph while a client is connected, including on an idle desktop.
+        properties = ('{media.class=Audio/Source node.want-driver=false node.name=theeyes-microphone '
                       'node.description="Bob (USB)" priority.session=1}')
         reader, writer = socket.socketpair()
         with reader, writer:

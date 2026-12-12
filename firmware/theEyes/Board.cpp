@@ -35,6 +35,7 @@ uint16_t *strip = nullptr;
 volatile bool touchPending = false;
 bool rawButtonPressed = false;
 bool stableButtonPressed = false;
+bool dimmable = false;
 uint32_t buttonChangedAt = 0;
 
 void ARDUINO_ISR_ATTR onTouch() {
@@ -252,10 +253,17 @@ bool Board::tapped() {
 }
 
 void Board::lightOn() {
-    if (ledcAttach(backlightPin, 20000, 10)) {
-        ledcWrite(backlightPin, 570);
+    dimmable = ledcAttach(backlightPin, 20000, 10);
+    if (dimmable) {
+        setBrightness(0);
     } else {
         digitalWrite(backlightPin, HIGH);
+    }
+}
+
+void Board::setBrightness(uint8_t percent) {
+    if (dimmable) {
+        ledcWrite(backlightPin, percent ? 1023 * percent / 100 : 570);
     }
 }
 

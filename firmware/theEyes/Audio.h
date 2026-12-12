@@ -18,6 +18,7 @@ bool appendMusic(const uint8_t *pcm, size_t bytes);
 bool appendMusicAdpcm(const uint8_t *blocks, size_t bytes);
 void finishMusic();
 float musicLevel();
+bool streamStarted();
 unsigned musicUnderruns();
 Playback playback();
 void stopPlayback();

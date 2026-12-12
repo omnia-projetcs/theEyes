@@ -32,6 +32,10 @@ constexpr Palette palettes[] = {
     {"sleep",   0x8AB1A7, 0x8EB3AA, Avatar::sleepDurationMs},
     {"music",   0xFFE0A6, 0xE99752, 1400},
     {"notification", 0xC8F3FF, 0x79D4FF, 1300},
+    {"worried", 0xFFCFC1, 0xFF9778, 1600},
+    {"hot",     0xFFDC97, 0x8DE4FF, 1500},
+    {"curious", 0xC5F8DF, 0xA2D8C0, 2400},
+    {"yawn",    0xACCACF, 0x8AB1A7, 2100},
 };
 
 static_assert(sizeof(palettes) / sizeof(*palettes) == static_cast<unsigned>(Avatar::State::Count));
@@ -738,7 +742,7 @@ const char *Avatar::name(State state) {
 uint32_t Avatar::frameTime(State state, uint32_t elapsedMs) {
     const uint32_t duration = palettes[static_cast<unsigned>(state)].duration;
     if (state == State::Listen || state == State::Think || state == State::Music
-        || state == State::Alarm || state == State::Notification) {
+        || state == State::Alarm || state == State::Notification || state == State::Hot) {
         return elapsedMs % duration;
     }
     if (state == State::Idle) {
@@ -765,9 +769,12 @@ Avatar::ClockVisitor Avatar::visitorForMonth(int zeroBasedMonth) {
     return zeroBasedMonth >= 0 && zeroBasedMonth < 12 ? visitors[zeroBasedMonth] : ClockVisitor::None;
 }
 
-void Avatar::render(uint16_t *pixels, State state, uint32_t timeMs, float voiceLevel) {
+void Avatar::render(uint16_t *pixels, State state, uint32_t timeMs, float voiceLevel, uint32_t eyeColor) {
     std::memset(pixels, 0, size * size * sizeof(uint16_t));
-    const Palette &palette = palettes[static_cast<unsigned>(state)];
+    Palette palette = palettes[static_cast<unsigned>(state)];
+    if (eyeColor && (state == State::Idle || state == State::Speak || state == State::Curious)) {
+        palette.eye = eyeColor;
+    }
     const float p = static_cast<float>(timeMs) / palette.duration;
 
     float openness = 1;
@@ -828,6 +835,24 @@ void Avatar::render(uint16_t *pixels, State state, uint32_t timeMs, float voiceL
             openness = 0.86f + 0.14f * notificationPulse;
             yShift = -7 - std::lround(9 * notificationPulse);
             break;
+        case State::Worried:
+            openness = 0.67f;
+            yShift = 7;
+            eyeTilt = std::lround(5 * std::sin(p * 360 * radians));
+            break;
+        case State::Hot:
+            openness = 0.56f + 0.08f * std::sin(p * 720 * radians);
+            yShift = 6;
+            break;
+        case State::Curious:
+            xShift = std::lround(21 * std::sin(p * 360 * radians));
+            eyeTilt = xShift / 4;
+            yShift = -std::abs(xShift) / 2;
+            break;
+        case State::Yawn:
+            openness = 1 - 0.9f * triangle(p, 0.5f, 0.48f);
+            yShift = std::lround(10 * (1 - openness));
+            break;
         case State::Count:
             return;
     }
@@ -849,6 +874,19 @@ void Avatar::render(uint16_t *pixels, State state, uint32_t timeMs, float voiceL
         arc(pixels, center - 1, mouthY - 5, 15, 11, 12, 156, palette.eye, 2);
     } else if (state == State::Alarm) {
         ellipse(pixels, center, mouthY + 1, 9, 10, palette.eye);
+    } else if (state == State::Worried) {
+        arc(pixels, center, mouthY, 18, 10, 192, 156, palette.eye, 3);
+        for (int side : {-1, 1}) {
+            arc(pixels, center + side * 63, eyeY - 47, 28, 16, side < 0 ? 185 : 255, 100, palette.accent, 3);
+        }
+    } else if (state == State::Hot) {
+        const int dropY = 77 + std::lround(p * 95);
+        const uint32_t color = blend(screenColor, palette.accent, triangle(p, 0.5f, 0.5f));
+        ellipse(pixels, 296, dropY, 7, 9, color);
+        ellipse(pixels, 296, dropY - 8, 4, 7, color);
+        arc(pixels, center, mouthY, 17, 7, 195, 150, palette.eye, 2);
+    } else if (state == State::Yawn) {
+        ellipse(pixels, center, mouthY, 11, 3 + std::lround(19 * (1 - openness)), palette.accent);
     } else if (state == State::Notification) {
         envelope(pixels, center, mouthY + 25 - std::lround(6 * notificationPulse),
                  palette.accent, notificationPulse);

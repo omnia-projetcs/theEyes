@@ -40,6 +40,54 @@ char command[((ImaAdpcm::packetBytes + 2) / 3) * 4 + 40] = {}; // Base64 plus co
 unsigned commandLength = 0;
 bool discardCommand = false;
 bool wasVoiceActive = false;
+uint32_t eyeColor = 0;
+uint8_t brightness = 0;
+bool nightMode = false;
+bool night = false;
+bool personality = false;
+uint32_t lastNightCheck = 0;
+Avatar::State expression = Avatar::State::Idle;
+uint32_t expressionStart = 0;
+uint32_t expressionDuration = 0;
+uint32_t lastGlance = 0;
+
+void express(Avatar::State face, uint32_t duration) {
+    expression = face;
+    expressionStart = millis();
+    expressionDuration = duration;
+}
+
+void updateLight(uint32_t now) {
+    std::tm local = {};
+    night = nightMode && Board::localClock(local) && (local.tm_hour >= 22 || local.tm_hour < 7);
+    Board::setBrightness(night && (!brightness || brightness > 8) ? 8 : brightness);
+    lastNightCheck = now;
+}
+
+bool companionCommand() {
+    unsigned light, rgb, quiet, animate;
+    if (sscanf(command, "companion settings %u %x %u %u", &light, &rgb, &quiet, &animate) == 4
+        && light <= 100 && rgb <= 0xFFFFFF && quiet <= 1 && animate <= 1) {
+        brightness = light;
+        eyeColor = rgb;
+        nightMode = quiet;
+        personality = animate;
+        updateLight(millis());
+        lastFrameTime = UINT32_MAX;
+        return true;
+    }
+    constexpr char prefix[] = "companion face ";
+    if (strncmp(command, prefix, sizeof(prefix) - 1) == 0) {
+        for (auto face : {Avatar::State::Work, Avatar::State::Success, Avatar::State::Worried,
+                          Avatar::State::Hot, Avatar::State::Curious, Avatar::State::Yawn, Avatar::State::Think}) {
+            if (strcmp(command + sizeof(prefix) - 1, Avatar::name(face)) == 0) {
+                express(face, face == Avatar::State::Success ? 1500 : 2400);
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 void drawFrame(bool pcMicrophoneStreaming) {
     if (pcMicrophoneStreaming) {
@@ -64,6 +112,9 @@ void selectState(Avatar::State next) {
 }
 
 void runCommand() {
+    if (ready && strncmp(command, "companion ", 10) == 0 && companionCommand()) {
+        return;
+    }
     if (ready && Voice::runCommand(command)) {
         return;
     }
@@ -103,7 +154,7 @@ void runCommand() {
             }
         }
     }
-    Serial.println("theEyes: use status or state <idle|wake|listen|think|speak|work|success|alarm|offline|sleep|music|notification>");
+    Serial.println("theEyes: use status or state <idle|wake|listen|think|speak|work|success|alarm|offline|sleep|music|notification|worried|hot|curious|yawn>");
 }
 
 void readCommands() {
@@ -166,15 +217,34 @@ void loop() {
         const bool pcMicrophoneStreaming = Voice::pcMicrophoneStreaming();
         const Avatar::State voiceState = Voice::state();
         const uint32_t now = millis();
+        if (nightMode && now - lastNightCheck >= 30000) {
+            updateLight(now);
+        }
         const bool waking = autoSleep && tapped;
         if (tapped || (voiceActive && voiceState != Avatar::State::Idle)) {
             lastUse = now;
             autoSleep = false;
+            expressionDuration = 0;
+            lastGlance = now;
         } else if (now - lastUse >= sleepAfterMs) {
             autoSleep = true;
         }
 
-        if (autoSleep) {
+        if (personality && wasVoiceActive && !voiceActive) {
+            express(Avatar::State::Offline, 1800);
+        }
+        if (voiceActive && personality && !autoSleep && now - lastGlance >= 18000
+            && now - expressionStart >= expressionDuration) {
+            express(night || now - lastUse > 49000 ? Avatar::State::Yawn : Avatar::State::Curious, 2400);
+            lastGlance = now;
+        }
+        // A temporary face never changes the audio phase or resets the idle clock.
+        if (expressionDuration && now - expressionStart < expressionDuration && !night
+            && (voiceActive || expression == Avatar::State::Offline)) {
+            if (state != expression) {
+                selectState(expression);
+            }
+        } else if (autoSleep) {
             if (state != Avatar::State::Sleep) {
                 selectState(Avatar::State::Sleep);
             }
@@ -184,7 +254,8 @@ void loop() {
             }
         } else if (waking) {
             selectState(Avatar::State::Wake);
-        } else if (wasVoiceActive) {
+        } else if (wasVoiceActive || (state == Avatar::State::Offline && expressionDuration)) {
+            expressionDuration = 0;
             selectState(Avatar::State::Idle);
         } else if (tapped) {
             const unsigned next = (static_cast<unsigned>(state) + 1) % static_cast<unsigned>(Avatar::State::Count);
@@ -200,7 +271,7 @@ void loop() {
             const bool sleeping = state == Avatar::State::Sleep && elapsed >= Avatar::sleepDurationMs;
             const uint32_t idleTime = drawAt - lastUse;
             const uint32_t arcadePhase = idleTime % arcadeIntervalMs;
-            if (sleeping && !ringing && idleTime >= arcadeIntervalMs && arcadePhase < Avatar::arcadeDurationMs) {
+            if (sleeping && !night && !ringing && idleTime >= arcadeIntervalMs && arcadePhase < Avatar::arcadeDurationMs) {
                 const uint32_t arcadeTime = arcadePhase / arcadeFrameIntervalMs * arcadeFrameIntervalMs;
                 const uint32_t arcadePass = idleTime / arcadeIntervalMs - 1;
                 const auto game = static_cast<Avatar::ArcadeGame>(
@@ -225,7 +296,7 @@ void loop() {
                     : Voice::alarmPending() ? Avatar::ClockBell::Pending : Avatar::ClockBell::Hidden;
                 const uint32_t bellTime = ringing ? elapsed / bellFrameInterval * bellFrameInterval : 0;
                 const uint32_t phase = idleTime % seasonIntervalMs;
-                const bool animateSeason = sleeping && !ringing && idleTime >= seasonIntervalMs
+                const bool animateSeason = sleeping && !night && !ringing && idleTime >= seasonIntervalMs
                     && phase < Avatar::seasonDurationMs;
                 const uint32_t seasonTime = animateSeason
                     ? phase / clockOverlayFrameIntervalMs * clockOverlayFrameIntervalMs
@@ -233,7 +304,7 @@ void loop() {
                 const uint32_t clockAge = sleeping ? elapsed - Avatar::sleepDurationMs : 0;
                 const uint32_t visitorPhase = clockAge % visitorIntervalMs;
                 Avatar::VisitorFrame visitor = displayedVisitor;
-                visitor.visitor = !ringing && clockAge >= visitorIntervalMs && visitorPhase < Avatar::visitorDurationMs
+                visitor.visitor = !night && !ringing && clockAge >= visitorIntervalMs && visitorPhase < Avatar::visitorDurationMs
                     ? Avatar::visitorForMonth(local.tm_mon)
                     : Avatar::ClockVisitor::None;
                 const bool visiting = visitor.visitor != Avatar::ClockVisitor::None;
@@ -282,7 +353,7 @@ void loop() {
             if (time != lastFrameTime || microphoneChanged) {
                 lastDraw = drawAt;
                 lastFrameTime = time;
-                Avatar::render(frame, state, time, voiceLevel);
+                Avatar::render(frame, state, time, voiceLevel, eyeColor);
                 drawFrame(pcMicrophoneStreaming);
             }
         }

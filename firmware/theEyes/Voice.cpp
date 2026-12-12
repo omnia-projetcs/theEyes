@@ -46,6 +46,9 @@ size_t lastMusicPacketBytes = 0;
 uint16_t lastMusicPacketCheck = 0;
 bool musicUsesAdpcm = false;
 bool liveMusic = false;
+bool speechStream = false;
+bool speechStarted = false;
+bool meeting = false;
 bool notificationPlayback = false;
 bool heardSpeech = false;
 bool retryCapture = false;
@@ -157,6 +160,7 @@ void startSession() {
     Serial.println("VOICE features notifications");
     Serial.println("VOICE features pc-speaker");
     Serial.println("VOICE features pc-microphone");
+    Serial.println("VOICE features companion");
 }
 
 void record(uint32_t now, bool retry = false) {
@@ -318,7 +322,7 @@ Packet takePacket(const char *request) {
     static uint8_t decoded[ImaAdpcm::packetBytes];
     size_t length = 0;
     const bool compressedMusic = phase == Phase::Music && musicUsesAdpcm;
-    const size_t packetLimit = compressedMusic || phase == Phase::Receiving ? sizeof(decoded) : packetBytes;
+    const size_t packetLimit = compressedMusic || speechStream || phase == Phase::Receiving ? sizeof(decoded) : packetBytes;
     if (offset % packetBytes != 0
         || mbedtls_base64_decode(decoded, packetLimit, &length, encoded, std::strlen(end + 1)) != 0
         || !length || length % sizeof(int16_t) || checksum(decoded, length) != check) {
@@ -409,10 +413,15 @@ bool Voice::runCommand(const char *command) {
             Audio::stopPlayback();
             enter(Phase::Demo, millis());
         }
-    } else if (std::strcmp(request, "mic on") == 0) {
+    } else if (std::strcmp(request, "mic on") == 0 || std::strcmp(request, "mic call") == 0) {
         if (active()) {
+            meeting = std::strcmp(request, "mic call") == 0;
             pcMicRequested = true;
             pcMicRenewed = millis();
+            if (meeting && notificationPlayback) {
+                ready(pcMicRenewed);
+                Serial.println("VOICE deferred");
+            }
             if (phase == Phase::Ready) {
                 lastActivity = pcMicRenewed;
             }
@@ -425,7 +434,7 @@ bool Voice::runCommand(const char *command) {
             Serial.println("VOICE pong");
         }
     } else if (std::strncmp(request, "notify ", 7) == 0) {
-        if (phase != Phase::Ready && !(phase == Phase::Receiving && notificationPlayback)) {
+        if ((pcMicRequested && meeting) || (phase != Phase::Ready && !(phase == Phase::Receiving && notificationPlayback))) {
             Serial.println("VOICE notify busy");
         } else if (receivePlayback(request + 7, true)) {
             Serial.println("VOICE notify ready");
@@ -440,17 +449,20 @@ bool Voice::runCommand(const char *command) {
     } else if (std::strcmp(request, "ready") == 0
                && (phase == Phase::Waiting || phase == Phase::Receiving || phase == Phase::Music)) {
         ready(millis());
-    } else if (std::strcmp(request, "music") == 0 || std::strcmp(request, "music ima") == 0
+    } else if (std::strcmp(request, "speech") == 0 || std::strcmp(request, "music") == 0 || std::strcmp(request, "music ima") == 0
                || std::strcmp(request, "music pc") == 0) {
         const bool live = std::strcmp(request, "music pc") == 0;
+        const bool speech = std::strcmp(request, "speech") == 0;
         const bool compressed = live || std::strcmp(request, "music ima") == 0;
         if (phase == Phase::Music && transferredBytes == 0) {
-            if (musicUsesAdpcm == compressed && liveMusic == live) {
+            if (musicUsesAdpcm == compressed && liveMusic == live && speechStream == speech) {
                 Serial.println("VOICE music-ready");
             }
-        } else if ((phase == Phase::Waiting || phase == Phase::Ready) && Audio::startMusic(live)) {
+        } else if ((phase == Phase::Waiting || phase == Phase::Ready) && Audio::startMusic(live || speech)) {
             musicUsesAdpcm = compressed;
             liveMusic = live;
+            speechStream = speech;
+            speechStarted = false;
             transferredBytes = 0;
             lastMusicPacketBytes = 0;
             enter(Phase::Music, millis());
@@ -536,6 +548,10 @@ void Voice::tick(uint32_t now, bool tapped) {
         }
         case Phase::Playing:
         case Phase::Music:
+            if (phase == Phase::Music && speechStream && !speechStarted && Audio::streamStarted()) {
+                Serial.println("VOICE speech-start");
+                speechStarted = true;
+            }
             if (tapped) {
                 Audio::stopPlayback();
                 Serial.println("VOICE interrupt");
@@ -561,7 +577,7 @@ Avatar::State Voice::state() {
         case Phase::Waiting: return Avatar::State::Think;
         case Phase::Receiving: return notificationPlayback ? Avatar::State::Notification : Avatar::State::Think;
         case Phase::Playing: return notificationPlayback ? Avatar::State::Notification : Avatar::State::Speak;
-        case Phase::Music: return Avatar::State::Music;
+        case Phase::Music: return speechStream ? Avatar::State::Speak : Avatar::State::Music;
         case Phase::Ringing: return Avatar::State::Alarm;
         default: return Avatar::State::Idle;
     }

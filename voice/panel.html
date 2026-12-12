@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bob · theEyes</title>
+  <link rel="stylesheet" href="/panel.css">
+  <script defer src="/panel.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" class="icons">
+    <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6"/></symbol>
+    <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="display" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/></symbol>
+    <symbol id="bell" viewBox="0 0 24 24"><path d="M5 14V9a7 7 0 0 1 14 0v5l2 4H3zM10 21q2 2 4 0"/></symbol>
+    <symbol id="wave" viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-15v10m4-8v6"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+  </svg>
+  <header>
+    <div class="brand"><i aria-hidden="true"></i>theEyes</div>
+    <div id="connection" role="status">Connexion…</div>
+  </header>
+  <main>
+    <aside>
+      <div class="preview" aria-hidden="true"><div class="shell"><div class="glass" id="face">
+        <b></b><b></b><span></span>
+      </div></div></div>
+      <h1>Bob</h1>
+      <p id="subtitle">Assistant de bureau</p>
+      <div class="ports">
+        <div><svg><use href="#sound"/></svg><span>Haut-parleur</span><strong id="speaker">…</strong></div>
+        <div><svg><use href="#mic"/></svg><span>Micro USB</span><strong id="microphone">…</strong></div>
+      </div>
+      <meter id="meter" aria-label="Niveau du microphone" min="0" max="32768" hidden></meter>
+    </aside>
+    <section>
+      <div class="heading"><h2>Réglages</h2><small role="status" id="saved"></small></div>
+      <nav aria-label="Réglages de Bob">
+        <button aria-pressed="true" data-page="general">Général</button>
+        <button aria-pressed="false" data-page="voice">Voix</button>
+        <button aria-pressed="false" data-page="screen">Écran</button>
+        <button aria-pressed="false" data-page="activity">Activité</button>
+      </nav>
+      <p role="alert" id="error" hidden></p>
+      <fieldset disabled>
+        <div id="general" class="page">
+          <h3><svg><use href="#display"/></svg>Bureau</h3>
+          <div class="group">
+            <label><span>Mode réunion<small>Reporter les annonces pendant l’utilisation du micro USB.</small></span><input type="checkbox" role="switch" name="meeting"></label>
+            <label><span>Réactions au PC<small>Réagir aux compilations, aux tâches suivies et à la charge du GPU.</small></span><input type="checkbox" role="switch" name="reactions"></label>
+            <label><span>Notifications vocales<small>Annoncer les nouveaux e-mails et messages Discord configurés.</small></span><input type="checkbox" role="switch" name="alerts"></label>
+          </div>
+          <h3><svg><use href="#bell"/></svg>Réveil</h3>
+          <div class="group">
+            <form id="schedule">
+              <label for="time"><span id="alarm">Aucune alarme</span><small>Prochaine occurrence, heure de Paris</small></label>
+              <div class="actions"><input id="time" type="time" required aria-label="Heure du réveil"><button class="primary">Régler</button></div>
+            </form>
+            <button type="button" class="remove" id="cancel" hidden>Annuler le réveil</button>
+          </div>
+        </div>
+        <div id="voice" class="page" hidden>
+          <h3><svg><use href="#wave"/></svg>Conversation</h3>
+          <div class="group">
+            <label><span>« Hey Bob »<small>Écoute locale continue au repos, signalée par le point orange. Marque une pause après « Hey Bob ».</small></span><input type="checkbox" role="switch" name="wake_word"></label>
+            <label><span>Écoute après réponse<small>Rouvrir brièvement le micro pour poursuivre la conversation.</small></span><input type="checkbox" role="switch" name="follow_up"></label>
+            <label><span>Lecture progressive<small>Commencer à parler pendant le transfert USB.</small></span><input type="checkbox" role="switch" name="fast"></label>
+            <label><span>Mémoire locale<small>Conserver uniquement les préférences dictées avec « Retiens que… ».</small></span><input type="checkbox" role="switch" name="memory"></label>
+            <button class="remove" id="forget">Effacer les préférences mémorisées</button>
+          </div>
+          <h3><svg><use href="#sound"/></svg>Audio</h3>
+          <div class="group">
+            <label>Volume de la voix<input type="range" min="1" max="100" name="volume"><output for="volume"></output></label>
+            <label>Voix Piper<select name="voice"></select></label>
+            <label>Whisper<select name="recognition"></select></label>
+            <label>Boîtier du micro<select name="microphone"><option value="globe">Globe</option><option value="compact">Compact</option></select></label>
+          </div>
+          <p>Les modèles changent à la prochaine demande vocale et le profil micro au prochain appel. Le volume du PC reste géré par Linux.</p>
+        </div>
+        <div id="screen" class="page" hidden>
+          <h3><svg><use href="#sun"/></svg>Apparence</h3>
+          <div class="group">
+            <label>Couleur des yeux<select name="eyes"><option value="mint">Menthe</option><option value="sky">Ciel</option><option value="lilac">Lilas</option><option value="peach">Pêche</option></select></label>
+            <label>Luminosité<input type="range" min="0" max="100" name="brightness"><output for="brightness"></output></label>
+            <label><span>Expressions spontanées<small>Bob regarde autour de lui et bâille avant sa sieste.</small></span><input type="checkbox" role="switch" name="personality"></label>
+            <label><span>Mode nuit<small>De 22 h à 7 h, réduire la luminosité et suspendre les animations de veille.</small></span><input type="checkbox" role="switch" name="night"></label>
+          </div>
+          <h3>Essayer une expression</h3>
+          <div class="faces">
+            <button data-face="curious">Curieux</button><button data-face="work">Concentré</button>
+            <button data-face="success">Ravi</button><button data-face="worried">Inquiet</button>
+            <button data-face="hot">En sueur</button><button data-face="yawn">Somnolent</button>
+          </div>
+          <p>Les expressions s’affichent quand Bob est disponible, hors mode nuit.</p>
+        </div>
+        <div id="activity" class="page" hidden>
+          <h3><svg><use href="#display"/></svg>Ordinateur</h3>
+          <div class="group" id="stats"></div>
+          <h3><svg><use href="#wave"/></svg>Dernière réponse</h3>
+          <div class="group" id="timing"></div>
+          <p>Les mesures restent sur cet ordinateur. L’audio du micro et les conversations ne sont pas enregistrés sur disque.</p>
+        </div>
+      </fieldset>
+    </section>
+  </main>
+</body>
+</html>

@@ -35,6 +35,7 @@ StreamBufferHandle_t musicBuffer = nullptr;
 size_t musicPrefill = trackPrefill;
 std::atomic<bool> musicFinished{false};
 std::atomic<int> musicPeak{0};
+std::atomic<bool> sentFirstBlock{false};
 std::atomic<unsigned> underruns{0};
 bool streamingMusic = false;
 uint32_t micStrength[2] = {};
@@ -153,6 +154,9 @@ void playTask(void *) {
         }
         size_t written = 0;
         error = i2s_channel_write(speaker.txChan(), stereo, frames * sizeof(int16_t) * 2, &written, 180);
+        if (streamingMusic && !cursor && written) {
+            sentFirstBlock.store(true);
+        }
         cursor += written / (sizeof(int16_t) * 2);
         if (error != ESP_OK) {
             Serial.printf("theEyes: I2S playback %s at sample %u\n", esp_err_to_name(error), static_cast<unsigned>(cursor));
@@ -278,6 +282,7 @@ bool Audio::startMusic(bool live) {
         }
     }
     xStreamBufferReset(musicBuffer);
+    sentFirstBlock.store(false);
     musicPrefill = live ? livePrefill : trackPrefill;
     musicFinished.store(false);
     musicPeak.store(0);
@@ -311,6 +316,10 @@ void Audio::finishMusic() {
 
 float Audio::musicLevel() {
     return std::min(1.0f, musicPeak.load() / 19000.0f);
+}
+
+bool Audio::streamStarted() {
+    return sentFirstBlock.load();
 }
 
 unsigned Audio::musicUnderruns() {

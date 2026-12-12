@@ -42,9 +42,36 @@ If Bob runs under systemd, check the service with `systemctl --user status theey
 
 The service loads model files from `.runtime/voice`. Whisper Large v3 Turbo transcribes speech, llama.cpp runs Qwen to generate the response, and Piper reads it in the configured language. On the project PC, `start-daemon.sh` loads CUDA libraries for Whisper from `.runtime/voice/cuda`. When the service detects the NVIDIA GPU through Vulkan, Qwen runs with `.runtime/voice/llama-vulkan/llama-server`. Both models can also run on the CPU. [Faster Whisper](https://github.com/SYSTRAN/faster-whisper#gpu) · [llama.cpp Vulkan](https://github.com/ggml-org/llama.cpp/releases/tag/b12995)
 
-The llama.cpp server listens on `127.0.0.1`. Conversation history stays in memory for the session.
+The llama.cpp server listens on `127.0.0.1`. Conversation history stays in memory for the session. You can also ask “What time is my alarm set for?”, “Wake me up in twenty minutes”, “Mon réveil est réglé à quelle heure ?” or “Réveille-moi demain à huit heures moins le quart”. Relative alarms use elapsed time across daylight saving changes. The device accepts a single alarm up to 48 hours ahead.
 
 Use `--self-test` to check all three models with a synthetic phrase and `--speaker-test` to play a test phrase on the device. After restarting the PC, make sure the account running the service can still access the serial port.
+
+## Companion controls
+
+Run `./start-daemon.sh --panel` from the project root and open [the local panel](http://127.0.0.1:8765/). An optional port number follows `--panel`. The French controls bind only to the loopback interface. Anyone with access to the local account can change them. Without the flag the HTTP server stays off. Settings persist in `.runtime/voice/companion.json`. The service owns the serial port and queues changes until Bob is free. Selecting an alarm replaces the one on the board.
+
+- **Mode réunion** defaults to on. A PipeWire client using the microphone defers voice announcements. An interrupted announcement remains pending. The microphone and speaker still work together, and alarms still ring. The extra 1.5 seconds of quiet cover brief gaps between call streams.
+- **Voix** selects a Piper voice for the configured language and a local Whisper model. Model changes take effect on the next spoken request. The compact profile drops the two EQ bands specific to the globe at the next mic connection. The voice volume control leaves PC audio and alarms unchanged.
+- **Lecture progressive** sends the PCM response in blocks as Piper synthesizes sentences. Qwen still finishes its text before Bob checks it and speaks. The service groups short sentences until it has at least two seconds of audio or reaches the end of the reply. A brief opening like “Yes.” can start a little later to avoid a gap before the next sentence. The activity panel reports the delay from synthesis to the first I²S block and counts how often the board waits for data because its buffer is empty. Several waits can occur during one audible gap. The default buffered mode tolerates longer pauses on a busy PC.
+- **Hey Bob** requires `.runtime/voice/models/whisper-base/` in CTranslate2 format. Enabling this feature keeps Bob's microphone open at rest. The amber indicator is visible while audio streams over USB. Say “Hey Bob” or “Hé Bob” alone, wait for the listening animation and then speak. A local CPU worker detects the phrase. Detection adapts to steady background noise and pauses for calls, playback and conversations. Leave this option off for tap-only activation. **Écoute après réponse** briefly reopens the mic after a conversation turn.
+- **Mémoire locale** is off by default. When enabled, say “Retiens que j’aime le jazz” or “Remember that I like jazz”. Only explicit preferences are saved, up to six short entries in `.runtime/voice/preferences.json`. This file is plain text restricted to the desktop account. Avoid dictating confidential information. Disabling memory stops its use. To erase it, use the panel or say “Oublie mes préférences” or “Forget my preferences”.
+- **Écran** controls brightness, eye colour and spontaneous glances. The optional night mode dims the display and pauses idle effects from 22:00 to 07:00 Paris time. The default screen and audio controls remain available with an older firmware. New display commands, progressive speech and wake activation need the companion firmware.
+- **Réactions au PC** checks compiler processes, RAM and NVIDIA load every four seconds. When enabled, ask “Quelle est la température du GPU ?” or “How much RAM is used?”. For a precise completion signal, run a job through the helper below. It runs the command locally, returns its exit code and writes only the latest expression and timestamp to `.runtime/voice/task.json`. Bob reacts to success or failure once available. Events expire after eight seconds.
+
+```bash
+python3 voice/bob_task.py -- make
+python3 voice/bob_task.py --ai -- python3 train.py
+```
+
+Replace the example commands with your own. The panel cannot launch commands. Use `./start-daemon.sh --audio-only --panel` for the USB devices and controls without AI. If a voice model fails to load at startup, the daemon reports the failure and keeps the audio bridge available. Fix the model files and restart to restore conversation.
+
+Run the Python regression tests without a board from the project root.
+
+```bash
+PYTHONPATH=voice .runtime/voice/venv/bin/python -m unittest discover -s tests
+```
+
+For a live duplex check, start Bob with `--panel` on its default port, close any active calls and run `python3 tests/check_usb.py`. It plays a quiet two-second tone, opens the microphone with audio discarded, and checks that both streams return to idle.
 
 ## Use Bob as a PC speaker
 
@@ -96,6 +123,6 @@ arduino-cli compile --fqbn "$fqbn" --output-dir /tmp/theeyes-build firmware/theE
 arduino-cli upload --fqbn "$fqbn" --input-dir /tmp/theeyes-build --port /dev/ttyACM0 firmware/theEyes
 ```
 
-The USB serial port accepts `status` and `state <name>` at 115200 baud. End each command with a newline. Available states are `idle`, `wake`, `listen`, `think`, `speak`, `work`, `success`, `alarm`, `offline`, `sleep`, `music`, and `notification`.
+The USB serial port accepts `status` and `state <name>` at 115200 baud. End each command with a newline. Available states are `idle`, `wake`, `listen`, `think`, `speak`, `work`, `success`, `alarm`, `offline`, `sleep`, `music`, `notification`, `worried`, `hot`, `curious`, and `yawn`.
 
 The ST77916, ES7210, and ES8311 drivers come from the Waveshare examples and are distributed under the Apache 2.0 license. [Waveshare Arduino examples](https://github.com/waveshareteam/ESP32-S3-Touch-LCD-1.85C/tree/eb7b13a699fe3a1b1a23b49efc459e8caca3bd81/Arduino)
