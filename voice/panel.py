@@ -10,6 +10,7 @@ ASSETS = {
     "/": ("panel.html", "text/html"),
     "/panel.js": ("panel.js", "text/javascript"),
     "/panel.css": ("panel.css", "text/css"),
+    "/arcade.png": ("arcade.png", "image/png"),
 }
 
 
@@ -20,7 +21,7 @@ class PanelHandler(BaseHTTPRequestHandler):
 
     def send_content(self, code, body, mime="application/json"):
         self.send_response(code)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime if mime.startswith("image/") else mime + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -60,6 +61,8 @@ class PanelHandler(BaseHTTPRequestHandler):
                 bob.request_face(value)
             elif self.path == "/api/alarm":
                 bob.request_alarm(value)
+            elif self.path == "/api/arcade":
+                bob.request_arcade(value)
             elif self.path == "/api/forget" and value is True:
                 bob.forget()
             else:

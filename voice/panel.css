@@ -87,6 +87,34 @@ select, input[type=time] { background: var(--canvas); max-width: 54% }
 input[type=time] { width: 110px; max-width: none }
 .primary { background: var(--accent); color: white }
 .actions { gap: 8px }
+#schedule { flex-wrap: wrap }
+#schedule label span { max-width: none }
+#weekly { width: 100%; padding-top: 12px; border-top: 1px solid var(--line) }
+#weekly label { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+#repeat { max-width: 70%; padding: 8px; font-size: 14px }
+#week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 12px }
+#week button { padding: 0; height: 44px; background: var(--canvas); font-size: 14px }
+#week [aria-pressed=true] { background: var(--accent); color: white; font-weight: 720; text-decoration: underline; text-underline-offset: 4px }
+#arcade .faces { grid-template-columns: repeat(2, 1fr) }
+#arcade .heading { margin-top: 21px }
+#arcade h3 { margin: 0 4px }
+#arcade .group, #arcade .faces { margin-top: 12px }
+#arcade [data-game=stop] { color: var(--danger); border: 1px solid var(--line) }
+#arcade summary { cursor: pointer; font-weight: 610; padding: 12px 4px }
+#arcade .group > label { flex-wrap: nowrap; gap: 8px }
+#arcade select { flex: none; padding-inline: 8px; width: 112px; max-width: 48% }
+.animation { display: flex; align-items: center; gap: 8px; padding: 7px 0 }
+.animation + .animation { border-top: 1px solid var(--line) }
+.animation button {
+  display: flex; align-items: center; gap: 10px; text-align: left; flex: 1; padding: 4px 8px 4px 0;
+  min-height: 44px; font-size: 15px; background: transparent;
+}
+.animation .thumb { width: 42px; height: 42px; border-radius: 50%; flex: none; background: #10122c url(/arcade.png) no-repeat; background-size: auto 100% }
+.animation button::after { content: ""; margin-left: auto; border: 6px solid transparent; border-left: 9px solid var(--accent) }
+.animation button[aria-pressed=true]::after { border: 0; width: 9px; height: 9px; border-radius: 50%; background: white }
+.animation [aria-pressed=true] { padding-left: 6px }
+#arcade [aria-pressed=true] { color: white; background: var(--accent) }
+#arcade p { margin: 12px 4px }
 .remove { padding: 14px 0; width: 100%; text-align: left; color: var(--danger); border-radius: 0 }
 .faces { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px }
 .faces button { border: 1px solid var(--line); height: 44px }

@@ -51,13 +51,15 @@ Bob uses the **Waveshare ESP32-S3-Touch-LCD-1.85C-BOX-EN** kit, SKU **30685**, w
 
 4. To use French, set `BOB_LANGUAGE=french` in `.env` at the project root. For a new installation, copy `.env.example` to `.env` first. The environment variable takes precedence over the file. Install the two Piper files for the language you selected.
 
-5. Connect Bob over USB and start the service from your desktop user's terminal.
+5. Connect Bob over USB. For automatic startup, run the installer once from your desktop user's terminal.
 
    ```bash
-   ./start-daemon.sh
+   ./install-service.sh
    ```
 
-   If your session lacks permission to use Bob's serial port, the launcher uses `sudo` to install a persistent udev rule for that board. You may be prompted for your password the first time.
+   The systemd user service starts now and at login with PipeWire, the [local settings panel](http://127.0.0.1:8765/) and CPU inference. It retries failed starts and waits for Bob if he is unplugged. Use `systemctl --user status theeyes-voice.service` to check it, `systemctl --user restart theeyes-voice.service` after code changes, or `systemctl --user disable --now theeyes-voice.service` to stop it and disable automatic startup.
+
+   For a manual start, run `./start-daemon.sh` with the service stopped. If your session lacks permission to use Bob's serial port, run the launcher in a terminal once so it can use `sudo` to install a persistent udev rule for that board.
 
 The service looks for the board in `/dev/serial/by-id/`. If several boards are connected, specify Bob's port with `./start-daemon.sh --port /dev/ttyACM0`, substituting the correct path. MP3 playback requires FFmpeg. Using Bob as a PC speaker or microphone requires PipeWire and `pw-cat`. [Voice service usage and diagnostics](firmware/README.md#talk-to-bob)
 

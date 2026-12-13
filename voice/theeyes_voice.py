@@ -121,6 +121,8 @@ class Device:
         self.pc_microphone_renew_at = 0
         self.mic_mode = "off"
         self.companion_supported = False
+        self.weekly_supported = False
+        self.alarm_days = 0
         self.companion = None
         self.speech_started = None
 
@@ -198,6 +200,23 @@ class Device:
                     continue
                 if line == b"VOICE features companion":
                     self.companion_supported = True
+                if line == b"VOICE features weekly":
+                    self.weekly_supported = True
+                    if self.companion:
+                        self.companion.status["weekly"] = True
+                if line == b"VOICE features arcade" and self.companion:
+                    self.companion.status["arcade"] = True
+                if self.companion and line == b"VOICE features clock-cat":
+                    self.companion.status["clock_cat"] = True
+                if self.companion and line == b"VOICE features idle-animations":
+                    self.companion.status["idle_animations"] = True
+                if self.companion and line.startswith(b"IDLE settings "):
+                    self.companion.status["idle_settings"] = line[14:].decode("ascii", errors="replace")
+                if self.companion and line.startswith((b"IDLE shown ", b"IDLE stopped")):
+                    self.companion.status["automatic"] = line[11:].decode("ascii", errors="replace") if line.startswith(b"IDLE shown ") else ""
+                if self.companion and line.startswith(b"ARCADE "):
+                    game = line[13:].decode("ascii", errors="replace") if line.startswith(b"ARCADE shown ") else ""
+                    self.companion.status["preview"] = game
                 if line == b"VOICE features pc-microphone" and self.pc_microphone is not None:
                     self.pc_microphone_supported = True
                     self.pc_microphone.start()
@@ -289,11 +308,23 @@ class Device:
         self.exchange("alarm cancel", "ALARM cancelled")
         return True
 
+    def set_weekly(self, days, minute):
+        if not self.weekly_supported or not 1 <= days <= 127 or not 0 <= minute < 1440:
+            raise LinkError("Réveil hebdomadaire indisponible")
+        self.sync_clock()
+        self.exchange(f"alarm repeat {days} {minute}", f"ALARM repeat {days}")
+        alarm = self.alarm_status()
+        if (not alarm or self.alarm_days != days or not days & (1 << alarm.weekday())
+                or alarm.hour * 60 + alarm.minute != minute):
+            raise LinkError("La répétition relue sur Bob diffère de la demande")
+        return alarm
+
     def alarm_status(self):
         state = self.exchange("alarm status", "ALARM status")
-        match = re.fullmatch(r"ALARM status (\d+) (?:quiet|sounding|ringing)", state)
-        if not match:
+        match = re.fullmatch(r"ALARM status (\d+) (?:quiet|sounding|ringing)(?: repeat (\d+))?", state)
+        if not match or (match[2] and not 1 <= int(match[2]) <= 127):
             raise LinkError("État d’alarme invalide")
+        self.alarm_days = int(match[2] or 0)
         stamp = int(match[1])
         return datetime.fromtimestamp(stamp, PARIS) if stamp else None
 
@@ -667,25 +698,66 @@ def next_alarm_time(hour, minute, days, now):
     return None
 
 
-def confirm_alarm(device, models, when, now):
+WEEKDAYS = {
+    "fr": ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"),
+    "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+}
+
+
+def weekly_words(words, language="fr"):
+    """Extract an explicit repetition, leaving the clock for the normal parser."""
+    groups = (
+        (r"every day|daily", r"(?:on )?weekdays|every weekday|monday (?:to|through) friday",
+         r"(?:on )?weekends|every weekend")
+        if language == "en" else
+        (r"tous les jours|chaque jour", r"du lundi au vendredi|en semaine", r"(?:le|chaque|tous les) week ?ends?")
+    )
+    for mask, group in zip((127, 31, 96), groups):
+        match = re.search(r"\b(?:" + group + r")\b", words)
+        if match:
+            return mask, " ".join((words[:match.start()] + words[match.end():]).split())
+    names = [name.lower() for name in WEEKDAYS[language]]
+    day = r"(?:" + "|".join(names) + r")s?"
+    prefix = r"every " if language == "en" else r"(?:tous les |les |chaque )"
+    join = r"(?:and )?" if language == "en" else r"(?:et )?"
+    match = re.search(r"\b" + prefix + day + r"(?: " + join + day + r")*\b", words)
+    if not match:
+        return 0, words
+    mask = sum(1 << i for i, name in enumerate(names) if name in match[0])
+    return mask, " ".join((words[:match.start()] + words[match.end():]).split())
+
+
+def confirm_alarm(device, models, when, now, repeat=0):
     try:
-        device.set_alarm(when)
+        if repeat:
+            when = device.set_weekly(repeat, when.hour * 60 + when.minute)
+        else:
+            device.set_alarm(when)
     except LinkError:
         listen_again(device, models, models.language.alarm_failed)
         return
     print("Alarme programmée et relue sur l’ESP32.", flush=True)
-    device.play(models.synthesize(describe_alarm(when, now, models.language.code)))
+    device.play(models.synthesize(describe_alarm(when, now, models.language.code, repeat)))
 
 
-def describe_alarm(when, now, language):
+def describe_alarm(when, now, language, repeat=0):
     days = (when.date() - now.date()).days
+    weekday = WEEKDAYS[language][when.weekday()]
+    if repeat:
+        selected = [name for i, name in enumerate(WEEKDAYS[language]) if repeat & (1 << i)]
+        if language == "en":
+            day = "every day" if repeat == 127 else "every " + ", ".join(selected)
+        else:
+            day = "tous les jours" if repeat == 127 else "chaque " + ", ".join(selected)
+    elif language == "en":
+        day = ("today", "tomorrow", "the day after tomorrow")[days] if 0 <= days <= 2 else weekday
+    else:
+        day = ("aujourd’hui", "demain", "après-demain")[days] if 0 <= days <= 2 else weekday
     if language == "en":
-        day = ("today", "tomorrow", "the day after tomorrow")[min(days, 2)]
         period = "a.m" if when.hour < 12 else "p.m"
         time_text = "midnight" if when.hour == when.minute == 0 else f"{when.hour % 12 or 12}:{when.minute:02d} {period}"
         return f"Alarm set for {day} at {time_text}."
     minutes = f" {when.minute}" if when.minute else ""
-    day = ("aujourd’hui", "demain", "après-demain")[min(days, 2)]
     if when.hour == 0:
         return f"Alarme réglée pour {day} à minuit{minutes}."
     hours = "heure" if when.hour == 1 else "heures"
@@ -1024,6 +1096,7 @@ def conversation(device, models, notifications, pc_speaker, companion):
     next_ping = time.monotonic() + 4
     next_clock_sync = time.monotonic() + 3600
     awaiting_alarm_time = False
+    awaiting_days = 0
     recording = False
     alarm_ringing = False
     notification_animation = False
@@ -1056,28 +1129,35 @@ def conversation(device, models, notifications, pc_speaker, companion):
                 action, alarm_text = alarm_request(words, language.code)
                 now = datetime.now(PARIS)
                 when = None
+                repeat = 0
                 if action == "set" or (action is None and (awaiting_alarm_time or explicit_time.search(alarm_text))):
-                    when = alarm_time(alarm_text, now, language.code)
+                    if action == "set" or awaiting_alarm_time:
+                        repeat, alarm_text = weekly_words(alarm_text, language.code)
+                        if action is None and awaiting_alarm_time and not repeat:
+                            repeat = awaiting_days
+                    if not repeat or not re.search(r"\b(?:dans|in|today|tomorrow|aujourd hui|demain)\b", alarm_text):
+                        when = alarm_time(alarm_text, now, language.code)
                 was_awaiting_alarm_time = awaiting_alarm_time
                 awaiting_alarm_time = False
+                awaiting_days = 0
                 memory = companion.memory_command(heard)
                 if memory is not None:
                     models.history.clear()
                     device.play(models.synthesize(memory))
                 elif action == "status":
-                    alarm = device.alarm_status()
-                    companion.status["alarm"] = int(alarm.timestamp()) if alarm else 0
-                    reply = describe_alarm(alarm, now, language.code) if alarm else language.no_alarm
+                    alarm = companion.read_alarm(device)
+                    reply = describe_alarm(alarm, now, language.code, device.alarm_days) if alarm else language.no_alarm
                     device.play(models.synthesize(reply))
                 elif action == "cancel":
                     reply = language.alarm_cancelled if device.cancel_alarm() else language.no_alarm
-                    companion.status["alarm"] = 0
+                    companion.status.update(alarm=0, alarm_days=0)
                     device.play(models.synthesize(reply))
                 elif when:
-                    confirm_alarm(device, models, when, now)
+                    confirm_alarm(device, models, when, now, repeat)
                     check_alarm = True
                 elif action == "set" or (was_awaiting_alarm_time and not heard):
                     awaiting_alarm_time = True
+                    awaiting_days = repeat
                     listen_again(device, models, language.ask_alarm_time)
                 elif action == "clarify":
                     listen_again(device, models, language.ask_alarm_command)
@@ -1125,6 +1205,7 @@ def conversation(device, models, notifications, pc_speaker, companion):
                 companion.status["alarm"] = 0
                 print("Alarme déclenchée sur Bob.", flush=True)
             elif line == "ALARM stopped":
+                check_alarm = True
                 alarm_ringing = False
                 pc_speaker.discard()
             elif line.startswith("VOICE error "):

@@ -14,13 +14,27 @@ After one minute of inactivity, Bob closes his eyes and shows the time in Paris.
 
 ![Animated clock showing snow, rain, sun, falling leaves, Santa crossing the screen, and a swinging alarm bell](../docs/images/clock-animations.gif)
 
-After three minutes of inactivity, a five-second translucent animation appears behind the clock. It repeats every three minutes while Bob stays asleep. The clock month determines the effect. Bob shows snow from December through February, rain from March through May, sun from June through August, and falling leaves from September through November.
+By default, after three minutes of inactivity, a five-second translucent animation appears behind the clock. It repeats every three minutes while Bob stays asleep. The clock month determines the effect. Bob shows snow from December through February, rain from March through May, sun from June through August, and falling leaves from September through November.
 
-While the clock is visible, a translucent seasonal visitor crosses behind it every thirty seconds. Each pass lasts three seconds and starts from a different edge than the previous one. A little elf runs past from March through May, a flock of swallows flies by from June through August, and a squirrel bounds across in September and November. In October, the Grim Reaper glides by with a sickle. Santa runs across with a bag of gifts in December.
+While the clock is visible, a translucent seasonal visitor crosses behind it every thirty seconds by default. Each pass lasts three seconds and starts from a different edge than the previous one. A little elf runs past from March through May, a flock of swallows flies by from June through August, and a squirrel bounds across in September and November. In October, the Grim Reaper glides by with a sickle. Santa runs across with a bag of gifts in December.
+
+Open **Écran → Animations de l’horloge** to preview or disable individual effects and visitors, and to choose how often each group appears. Automatic appearances still follow the calendar. Manual previews work year-round.
+
+**Petit chat** walks above the time and pauses to chase a butterfly, wash a paw, stretch or lie down for a nap. The cat stretches after sleeping and walks away at an easy pace. Each visit picks one of four scenes at random, excluding the previous one, including during previews. This year-round visit lasts 18 seconds. It starts eight seconds after the clock appears, then repeats every minute by default, alternating directions. Use **Passage du chat** to set its own interval, or turn off its switch. Night mode and ringing alarms suspend automatic visits.
 
 ![Animated excerpts from the space, maze, and snake demos](../docs/images/arcade-demos.gif)
 
-After five minutes of inactivity, Bob shows the space demo for one minute and returns to the clock. Every five minutes, the next demo starts, cycling through space, maze chase, and snake. Each demo is followed by four minutes of clock display. Tap to wake Bob during a demo. A ringing alarm takes over the screen.
+![Duel, Escadrille, Tour des fûts and Îles célestes rendered on round displays](../docs/images/arcade-companion.gif)
+
+In **Écran → Animations d’arcade**, use the switches to include any of the seven games in the rotation. **Délai d’inactivité** sets how long Bob waits before the first game (10 seconds to one hour, default five minutes). Each game lasts one minute. **Entre deux jeux** sets the pause before the next enabled game (zero to one hour, default four minutes). Switching all games off leaves the clock and its effects available. The PC stores these settings and sends them back on USB reconnection.
+
+**Duel** shows two 30-second team fights per minute. Each new playback alternates between two sets of matches, so all 22 fighters appear over two plays. The opening pair trades seven blows, including a special move each, before the first tag at six seconds. The teams then take turns switching every 3.6 seconds. Each team of four shares a life bar. The highlighted portrait follows the active fighter and the outgoing partner assists during each switch.
+
+All eight fighters in a bout perform a special move. Each move has 870 ms to build up and 360 ms to recover before the next attack. Jumps, approaches and switches run without speed lines. Special moves keep their own effects, such as a web or a lightning bolt.
+
+**Escadrille** follows a twin-engine plane through waves of aircraft over an archipelago. In **Tour des fûts**, a horned giant throws dynamite as a robot climbs ladders and jumps over rolling barrels to relight a beacon. **Îles célestes** follows a fox collecting coins as it jumps between floating gardens from daylight to nightfall.
+
+Press a name or thumbnail to preview an animation even when its switch is off. Choose **Arrêter** or tap Bob to interrupt it. Night mode suspends automatic animations. Audio and alarms keep priority.
 
 In the maze chase, a rover collects pellets while three drones try to catch it. Power cells let the rover tag the drones and send them back to their starting points. The demo tracks score and lives, refills the maze when the rover clears it, and starts a fresh game after the last life is lost.
 
@@ -42,13 +56,19 @@ If Bob runs under systemd, check the service with `systemctl --user status theey
 
 The service loads model files from `.runtime/voice`. Whisper Large v3 Turbo transcribes speech, llama.cpp runs Qwen to generate the response, and Piper reads it in the configured language. On the project PC, `start-daemon.sh` loads CUDA libraries for Whisper from `.runtime/voice/cuda`. When the service detects the NVIDIA GPU through Vulkan, Qwen runs with `.runtime/voice/llama-vulkan/llama-server`. Both models can also run on the CPU. [Faster Whisper](https://github.com/SYSTRAN/faster-whisper#gpu) · [llama.cpp Vulkan](https://github.com/ggml-org/llama.cpp/releases/tag/b12995)
 
-The llama.cpp server listens on `127.0.0.1`. Conversation history stays in memory for the session. You can also ask “What time is my alarm set for?”, “Wake me up in twenty minutes”, “Mon réveil est réglé à quelle heure ?” or “Réveille-moi demain à huit heures moins le quart”. Relative alarms use elapsed time across daylight saving changes. The device accepts a single alarm up to 48 hours ahead.
+The llama.cpp server listens on `127.0.0.1`. Conversation history stays in memory for the session. You can also ask “What time is my alarm set for?”, “Wake me up in twenty minutes”, “Mon réveil est réglé à quelle heure ?” or “Réveille-moi demain à huit heures moins le quart”. Relative alarms use elapsed time across daylight saving changes. One-shot alarms can be set up to 48 hours ahead.
+
+### Weekly alarm
+
+Open **Général → Réveil**, set the time and select individual days or a preset under **Répéter**. Press **Régler** to apply. With no days selected the alarm rings once. The date shown is the next occurrence in Paris. You can also say “Réveille-moi du lundi au vendredi à sept heures trente”, “Réveille-moi les lundis et mercredis à 7 h 30” or “Wake me up every weekend at eight”.
+
+Bob stores one schedule on the board. A new alarm replaces it. Tapping during the chime dismisses only that occurrence. **Annuler le réveil** clears the schedule. The board updates the next occurrence even without the PC as long as it has power and a valid clock. A skipped local time in March is omitted. A repeated hour in October rings only on its first occurrence.
 
 Use `--self-test` to check all three models with a synthetic phrase and `--speaker-test` to play a test phrase on the device. After restarting the PC, make sure the account running the service can still access the serial port.
 
 ## Companion controls
 
-Run `./start-daemon.sh --panel` from the project root and open [the local panel](http://127.0.0.1:8765/). An optional port number follows `--panel`. The French controls bind only to the loopback interface. Anyone with access to the local account can change them. Without the flag the HTTP server stays off. Settings persist in `.runtime/voice/companion.json`. The service owns the serial port and queues changes until Bob is free. Selecting an alarm replaces the one on the board.
+Open [the local panel](http://127.0.0.1:8765/) with the [automatic service](../README.md#getting-started-on-linux) running. For manual use, launch `./start-daemon.sh --panel` from the project root. An optional port number follows `--panel`. The French controls bind only to the loopback interface. Anyone with access to the local account can change them. Without the flag the HTTP server stays off. Settings persist in `.runtime/voice/companion.json`. The service owns the serial port and queues changes until Bob is free.
 
 - **Mode réunion** defaults to on. A PipeWire client using the microphone defers voice announcements. An interrupted announcement remains pending. The microphone and speaker still work together, and alarms still ring. The extra 1.5 seconds of quiet cover brief gaps between call streams.
 - **Voix** selects a Piper voice for the configured language and a local Whisper model. Model changes take effect on the next spoken request. The compact profile drops the two EQ bands specific to the globe at the next mic connection. The voice volume control leaves PC audio and alarms unchanged.
@@ -65,10 +85,12 @@ python3 voice/bob_task.py --ai -- python3 train.py
 
 Replace the example commands with your own. The panel cannot launch commands. Use `./start-daemon.sh --audio-only --panel` for the USB devices and controls without AI. If a voice model fails to load at startup, the daemon reports the failure and keeps the audio bridge available. Fix the model files and restart to restore conversation.
 
-Run the Python regression tests without a board from the project root.
+Run the Python and firmware calendar tests without a board from the project root.
 
 ```bash
 PYTHONPATH=voice .runtime/voice/venv/bin/python -m unittest discover -s tests
+g++ -std=c++17 -Ifirmware/theEyes tests/test_weekly.cpp -o .runtime/test-weekly
+.runtime/test-weekly
 ```
 
 For a live duplex check, start Bob with `--panel` on its default port, close any active calls and run `python3 tests/check_usb.py`. It plays a quiet two-second tone, opens the microphone with audio discarded, and checks that both streams return to idle.
@@ -123,6 +145,12 @@ arduino-cli compile --fqbn "$fqbn" --output-dir /tmp/theeyes-build firmware/theE
 arduino-cli upload --fqbn "$fqbn" --input-dir /tmp/theeyes-build --port /dev/ttyACM0 firmware/theEyes
 ```
 
-The USB serial port accepts `status` and `state <name>` at 115200 baud. End each command with a newline. Available states are `idle`, `wake`, `listen`, `think`, `speak`, `work`, `success`, `alarm`, `offline`, `sleep`, `music`, `notification`, `worried`, `hot`, `curious`, and `yawn`.
+Stop the service before using the serial port directly. The USB serial port accepts `status` and `state <name>` at 115200 baud. End each command with a newline. Available states are `idle`, `wake`, `listen`, `think`, `speak`, `work`, `success`, `alarm`, `offline`, `sleep`, `music`, `notification`, `worried`, `hot`, `curious`, and `yawn`.
+
+The read-only command `duel status` reports the number of completed Duel frames and the uptime in milliseconds since boot. Take two readings during a match to measure the LCD transfer rate.
+
+The generated `theEyes/DuelSprites.h` contains the sprite data used by the board. The rectangles and portrait crops in `firmware/duel-poses.cjs` select the frames from the 22 PNG sheets in `capcom/v1/`. Run `node firmware/pack-duel.cjs` from the project root with the `sharp` package available to rebuild the header. Normal Arduino builds use the header directly.
+
+The read-only command `alarm next 31 450` calculates the next weekday at 07:30. The day mask uses bit 0 for Monday through bit 6 for Sunday. The last argument counts minutes after midnight. Use `alarm status` to read the saved deadline. Weekly alarms append `repeat` and their day mask to the response.
 
 The ST77916, ES7210, and ES8311 drivers come from the Waveshare examples and are distributed under the Apache 2.0 license. [Waveshare Arduino examples](https://github.com/waveshareteam/ESP32-S3-Touch-LCD-1.85C/tree/eb7b13a699fe3a1b1a23b49efc459e8caca3bd81/Arduino)

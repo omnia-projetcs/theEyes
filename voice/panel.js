@@ -5,6 +5,18 @@ const face = $("#face");
 const paris = new Intl.DateTimeFormat("fr-FR", {
   timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
 });
+const calendar = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long"
+});
+const week = [...document.querySelectorAll("#week button")];
+let selectedDays = 0, lastAlarm;
+function selectDays(days) {
+  selectedDays = days;
+  week.forEach((button, i) => button.setAttribute("aria-pressed", String(Boolean(days & (1 << i)))));
+  $("#repeat").value = [0, 31, 96, 127].includes(days) ? String(days) : "custom";
+}
+week.forEach((button, i) => button.onclick = () => selectDays(selectedDays ^ (1 << i)));
+$("#repeat").onchange = event => selectDays(Number(event.target.value));
 let showing, moodTimer, savedTimer, pending = 0, version = 0, busy = false;
 
 for (const tab of document.querySelectorAll("nav button")) {
@@ -45,6 +57,73 @@ function metrics(target, rows, empty) {
 function range(input) {
   input.nextElementSibling.textContent = input.value === "0" ? "D’origine" : input.value + " %";
 }
+function intervalOption(seconds) {
+  const text = seconds === 0 ? "Sans pause" : seconds % 60 ? seconds + " s" : seconds / 60 + " min";
+  return new Option(text, String(seconds));
+}
+for (const select of document.querySelectorAll("[data-seconds]")) {
+  for (const t of [0, 5, 10, 15, 30, 45, 60, 120, 180, 240, 300, 600, 900, 1200, 1800, 2700, 3600]) {
+    if (t >= Number(select.dataset.seconds)) select.add(intervalOption(t));
+  }
+}
+const animationSwitches = [];
+function animations(data) {
+  const s = data.status, o = data.options, extended = Boolean(s.idle_animations);
+  $("#arcade").hidden = !s.arcade;
+  if (!s.arcade) return;
+  const games = $("#games");
+  const cat = extended && Boolean(s.clock_cat);
+  if (games.dataset.extended !== String(extended) || games.dataset.cat !== String(cat)) {
+    games.dataset.extended = String(extended);
+    games.dataset.cat = String(cat);
+    $("#clock-cat").hidden = !cat;
+    games.className = extended ? "group" : "faces";
+    $("#rotation").hidden = $("#overlays").hidden = !extended;
+    for (const list of [games, $("#seasons"), $("#visitors"), $("#cat")]) list.replaceChildren();
+    animationSwitches.length = 0;
+    const catalog = data.animations || [["duel", "Duel"], ["flight", "Escadrille"], ["tower", "Tour des fûts"]];
+    catalog.forEach(([key, title], index) => {
+      if (key === "cat" && !cat) return;
+      if (!extended && !["duel", "flight", "tower"].includes(key)) return;
+      const play = document.createElement("button");
+      play.type = "button";
+      play.textContent = title;
+      play.dataset.game = key;
+      play.setAttribute("aria-label", "Voir sur Bob · " + title);
+      if (!extended) return games.append(play);
+      const row = document.createElement("div"), thumb = document.createElement("span");
+      row.className = "animation";
+      thumb.className = "thumb";
+      thumb.style.backgroundPositionX = (index * 100 / (catalog.length - 1)) + "%";
+      play.prepend(thumb);
+      const toggle = document.createElement("input");
+      toggle.type = "checkbox";
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-label", title + " en veille");
+      animationSwitches.push(toggle);
+      toggle.onchange = () => {
+        const hidden = showing.options.idle_mask & ~((1 << animationSwitches.length) - 1);
+        const idle_mask = animationSwitches.reduce((bits, el, i) => el.checked ? bits | (1 << i) : bits, hidden);
+        post("settings", {idle_mask}, "Enregistré");
+      };
+      row.append(play, toggle);
+      (key === "cat" ? $("#cat") : index < 7 ? games : index < 11 ? $("#seasons") : $("#visitors")).append(row);
+    });
+  }
+  animationSwitches.forEach((el, i) => { el.checked = Boolean(o.idle_mask & (1 << i)); });
+  for (const btn of document.querySelectorAll("[data-game]:not([data-game=stop])")) {
+    btn.setAttribute("aria-pressed", String(btn.dataset.game === (s.preview || s.automatic)));
+  }
+  if (extended) {
+    const mask = o.idle_mask & ((1 << animationSwitches.length) - 1);
+    const fields = [mask, o.idle_delay, o.idle_pause, o.season_interval, o.visitor_interval];
+    if (cat) fields.push(o.cat_interval);
+    const settings = fields.join(" ");
+    $("#rotation-status").textContent = settings !== s.idle_settings ? "Synchronisation avec Bob…"
+      : o.idle_mask & 127 ? "En veille, les jeux activés défilent à tour de rôle."
+      : "Aucun jeu automatique. Les aperçus restent disponibles.";
+  }
+}
 function display(data, force = false) {
   const s = data.status, o = data.options;
   const online = s.online;
@@ -70,7 +149,12 @@ function display(data, force = false) {
   for (const el of fields) {
     if (force || document.activeElement !== el) {
       if (el.type === "checkbox") el.checked = o[el.name];
-      else el.value = o[el.name];
+      else {
+        const value = o[el.name];
+        if (el.hasAttribute("data-seconds") && value != null && !el.querySelector('[value="' + value + '"]'))
+          el.add(intervalOption(value));
+        el.value = value;
+      }
       if (el.type === "range") range(el);
     }
     if (el.name === "wake_word") {
@@ -80,11 +164,19 @@ function display(data, force = false) {
   face.className = "glass " + o.eyes;
   $("#alarm").textContent = s.alarm_pending ? "Réglage en attente" : s.alarm == null ? "Réveil indisponible"
     : s.alarm ? "Réveil à " + paris.format(s.alarm * 1000) : "Aucune alarme";
+  $("#next-alarm").textContent = s.alarm ? calendar.format(s.alarm * 1000) + " · Paris" : "Heure de Paris";
+  $("#weekly").hidden = !s.weekly;
+  animations(data);
   $("#cancel").hidden = !s.alarm;
-  for (const el of document.querySelectorAll("#schedule input, #schedule button, #cancel")) {
+  for (const el of document.querySelectorAll("#schedule input, #schedule button, #schedule select, #cancel")) {
     el.disabled = !online || s.alarm_pending;
   }
-  if (!$("#time").value) $("#time").value = s.alarm ? paris.format(s.alarm * 1000) : "07:30";
+  const key = [s.alarm, s.alarm_days, s.weekly].join("/");
+  if (online && !s.alarm_pending && s.alarm != null && key !== lastAlarm) {
+    lastAlarm = key;
+    $("#time").value = s.alarm ? paris.format(s.alarm * 1000) : "07:30";
+    selectDays(s.alarm_days || 0);
+  }
   metrics("#stats", o.reactions ? [["Mémoire utilisée", s.ram, "%"], ["Charge GPU", s.gpu, "%"],
     ["Température GPU", s.temperature, "°C"]] : [], o.reactions ? "Mesures en attente" : "Réactions au PC désactivées");
   metrics("#timing", [["Transcription", s.asr, "s"], ["Génération", s.generation, "s"],
@@ -137,7 +229,8 @@ function post(path, value, success) {
 for (const el of fields) {
   if (el.type === "range") el.oninput = () => range(el);
   el.onchange = () => {
-    const value = el.type === "checkbox" ? el.checked : el.type === "range" ? +el.value : el.value;
+    const value = el.type === "checkbox" ? el.checked
+      : el.type === "range" || el.hasAttribute("data-seconds") ? Number(el.value) : el.value;
     post("settings", {[el.name]: value}, "Enregistré");
   };
 }
@@ -153,13 +246,22 @@ $("#forget").onclick = () => {
   if (confirm("Effacer définitivement les préférences mémorisées par Bob ?")) post("forget", true, "Préférences effacées");
 };
 $("#cancel").onclick = () => post("alarm", 0);
+$("#arcade").onclick = event => {
+  const button = event.target.closest("[data-game]");
+  if (button) post("arcade", button.dataset.game, "Demande envoyée");
+};
 $("#schedule").onsubmit = (event) => {
   event.preventDefault();
   const target = $("#time").value, now = Date.now();
+  if (showing.status.alarm && !confirm("Remplacer le réveil actuel et sa répétition ?")) return;
+  if (selectedDays && showing.status.weekly) {
+    post("alarm", { time: target, days: selectedDays });
+    return;
+  }
   // Search real minutes in Paris, including the two occurrences of 02:xx in autumn.
   for (let t = Math.ceil((now + 4000) / 60000) * 60000; t <= now + 48 * 3600000; t += 60000) {
     if (paris.format(t) === target) {
-      if (!showing.status.alarm || confirm("Remplacer le réveil actuel ?")) post("alarm", t / 1000);
+      post("alarm", t / 1000);
       return;
     }
   }

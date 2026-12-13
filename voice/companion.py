@@ -14,6 +14,16 @@ import time
 
 COLORS = {"mint": "000000", "sky": "99DFFF", "lilac": "D3BDFF", "peach": "FFD1AD"}
 FACES = ("work", "think", "success", "worried", "hot", "curious", "yawn")
+ARCADE = ("duel", "flight", "tower", "stop")
+# The order is part of the USB protocol. See IdleAnimations.h.
+ANIMATIONS = (
+    ("space", "Espace"), ("maze", "Labyrinthe"), ("snake", "Serpent"), ("duel", "Duel"),
+    ("flight", "Escadrille"), ("tower", "Tour des fûts"), ("summit", "Îles célestes"),
+    ("snow", "Neige"), ("rain", "Pluie"), ("sun", "Soleil"), ("leaves", "Feuilles"),
+    ("santa", "Père Noël"), ("elf", "Lutin"), ("swallows", "Hirondelles"),
+    ("squirrel", "Écureuil"), ("reaper", "Faucheuse"), ("cat", "Petit chat"),
+)
+CAT_BIT = 1 << (len(ANIMATIONS) - 1)
 RECOGNIZERS = ("whisper-large-v3-turbo", "whisper-base")
 
 
@@ -34,6 +44,12 @@ class Options:
     voice: str = "default"
     recognition: str = RECOGNIZERS[0]
     microphone: str = "globe"
+    idle_mask: int = (1 << len(ANIMATIONS)) - 1
+    idle_delay: int = 300
+    idle_pause: int = 240
+    season_interval: int = 180
+    visitor_interval: int = 30
+    cat_interval: int = 60
 
     def update(self, changes, voices):
         current = asdict(self)
@@ -44,12 +60,21 @@ class Options:
         opts = replace(self, **changes)
         if (opts.eyes not in COLORS or not 0 <= opts.brightness <= 100 or not 1 <= opts.volume <= 100
                 or opts.voice not in voices or opts.recognition not in RECOGNIZERS
-                or opts.microphone not in ("globe", "compact")):
+                or opts.microphone not in ("globe", "compact")
+                or not 0 <= opts.idle_mask < 1 << len(ANIMATIONS)
+                or not 10 <= opts.idle_delay <= 3600 or not 0 <= opts.idle_pause <= 3600
+                or not 10 <= opts.season_interval <= 3600 or not 5 <= opts.visitor_interval <= 3600
+                or not 30 <= opts.cat_interval <= 3600):
             raise ValueError("Valeur de réglage incorrecte.")
         return opts
 
     def display(self):
         return f"companion settings {self.brightness} {COLORS[self.eyes]} {int(self.night)} {int(self.personality)}"
+
+    def idle_settings(self, clock_cat=False):
+        mask = self.idle_mask if clock_cat else self.idle_mask & (CAT_BIT - 1)
+        profile = f"{mask} {self.idle_delay} {self.idle_pause} {self.season_interval} {self.visitor_interval}"
+        return f"{profile} {self.cat_interval}" if clock_cat else profile
 
 
 def save_json(path, data):
@@ -108,13 +133,20 @@ class Companion:
         self.stop = Event()
         self.thread = None
         self.face = None
+        self.arcade_request = None
         self.alarm_request = None
         self.last_job = None
         self.last_load_face = 0
         self.quiet_until = 0
         self.previous_display = None
+        self.idle_sent = None
+        self.idle_retry = 0
         try:
             values = read_json(self.settings_path, {})
+            # The original 16 switches keep their positions. Enable the new
+            # companion on first use without writing over existing preferences.
+            if isinstance(values, dict) and "cat_interval" not in values and type(values.get("idle_mask")) is int:
+                values["idle_mask"] |= CAT_BIT
             if isinstance(values, dict) and values.get("voice", "default") not in self.voices:
                 values["voice"] = "default"
             self.options = self.options.update(values, self.voices)
@@ -134,7 +166,11 @@ class Companion:
 
     def disconnected(self):
         self.wake.pause()
-        self.status.update(online=False, microphone=False, speaker=False, alarm=None)
+        self.status.update(online=False, microphone=False, speaker=False, alarm=None, alarm_days=0,
+                           weekly=False, arcade=False, preview="", idle_animations=False, clock_cat=False,
+                           idle_settings="", automatic="")
+        self.idle_sent = None
+        self.arcade_request = None
         self.previous_display = None
 
     def set_options(self, changes):
@@ -153,6 +189,7 @@ class Companion:
 
     def snapshot(self):
         return {"options": asdict(self.options), "status": dict(self.status), "voices": self.voices,
+                "animations": ANIMATIONS,
                 "wake": self.wake.listening, "wake_error": self.wake.error,
                 "models": [m for m in RECOGNIZERS if (self.directory / "models" / m / "model.bin").is_file()]}
 
@@ -162,30 +199,57 @@ class Companion:
         with self.lock:
             self.face = (face, time.monotonic() + 8)
 
-    def request_alarm(self, stamp):
-        if type(stamp) is not int or (stamp and not time.time() + 2 < stamp <= time.time() + 48 * 3600):
+    def request_alarm(self, value):
+        if isinstance(value, dict):
+            if (not self.status.get("weekly") or set(value) != {"days", "time"}
+                    or type(value["days"]) is not int or not 1 <= value["days"] <= 127
+                    or not isinstance(value["time"], str)
+                    or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value["time"])):
+                raise ValueError("Jours ou heure de réveil incorrects.")
+            hour, minute = map(int, value["time"].split(":"))
+            value = (value["days"], hour * 60 + minute)
+        elif type(value) is not int or (value and not time.time() + 2 < value <= time.time() + 48 * 3600):
             raise ValueError("Choisis un horaire futur dans les 48 heures.")
         with self.lock:
-            if not self.status["online"] or self.alarm_request is not None:
+            if not self.status["online"] or self.status.get("alarm_pending"):
                 raise ValueError("Bob est indisponible ou une demande est déjà en cours.")
-            self.alarm_request = stamp
+            self.alarm_request = value
             self.status.update(alarm_pending=True, alarm_error="")
+
+    def read_alarm(self, device):
+        alarm = device.alarm_status()
+        self.status.update(alarm=int(alarm.timestamp()) if alarm else 0, alarm_days=device.alarm_days)
+        return alarm
 
     def sync_alarm(self, device, timezone):
         with self.lock:
-            stamp, self.alarm_request = self.alarm_request, None
+            value, self.alarm_request = self.alarm_request, None
         try:
-            if stamp == 0:
-                device.cancel_alarm()
-            elif stamp is not None:
-                device.set_alarm(datetime.fromtimestamp(stamp, timezone))
-            alarm = device.alarm_status()
-            self.status.update(alarm=int(alarm.timestamp()) if alarm else 0, alarm_error="")
+            if isinstance(value, tuple):
+                alarm = device.set_weekly(*value)
+                self.status.update(alarm=int(alarm.timestamp()), alarm_days=device.alarm_days)
+            else:
+                if value == 0:
+                    device.cancel_alarm()
+                elif value is not None:
+                    device.set_alarm(datetime.fromtimestamp(value, timezone))
+                self.read_alarm(device)
+            self.status["alarm_error"] = ""
         except (RuntimeError, OSError):
             self.status.update(alarm_error="Lecture ou réglage de l’alarme impossible.")
             raise
         finally:
-            self.status["alarm_pending"] = False
+            with self.lock:
+                self.status["alarm_pending"] = self.alarm_request is not None
+
+    def request_arcade(self, game):
+        extended = self.status.get("idle_animations") and any(game == name for name, _ in ANIMATIONS)
+        if game == "cat" and not self.status.get("clock_cat"):
+            raise ValueError("Animation indisponible.")
+        if not (game in ARCADE or extended) or not self.status["online"] or not self.status.get("arcade"):
+            raise ValueError("Animation indisponible.")
+        with self.lock:
+            self.arcade_request = (game, time.monotonic() + 8)
 
     def in_meeting(self, mic_active):
         now = time.monotonic()
@@ -200,6 +264,20 @@ class Companion:
         if profile != self.previous_display:
             device.send(profile)
             self.previous_display = profile
+        if self.status.get("idle_animations"):
+            settings = self.options.idle_settings(self.status.get("clock_cat"))
+            # Keep the audio loop non-blocking. Only retry if the board has not echoed the settings.
+            if settings != self.idle_sent or (self.status.get("idle_settings") != settings
+                                              and time.monotonic() >= self.idle_retry):
+                device.send("companion idle " + settings)
+                self.idle_sent = settings
+                self.idle_retry = time.monotonic() + 2
+        if self.arcade_request and (idle or self.arcade_request[0] == "stop"):
+            with self.lock:
+                game, expiry = self.arcade_request
+                self.arcade_request = None
+            if time.monotonic() < expiry:
+                device.send("companion arcade " + game)
         if idle and self.face:
             with self.lock:
                 face, expiry = self.face

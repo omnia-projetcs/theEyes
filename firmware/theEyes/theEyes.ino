@@ -3,6 +3,7 @@
 #include "esp_random.h"
 #include "Avatar.h"
 #include "Board.h"
+#include "IdleAnimations.h"
 #include "ImaAdpcm.h"
 #include "Voice.h"
 
@@ -11,12 +12,7 @@ constexpr size_t frameBytes = Board::size * Board::size * sizeof(uint16_t);
 constexpr uint32_t frameInterval = 33;
 constexpr uint32_t bellFrameInterval = 60;
 constexpr uint32_t sleepAfterMs = 60 * 1000;
-constexpr uint32_t arcadeIntervalMs = 5 * 60 * 1000;
 constexpr uint32_t arcadeFrameIntervalMs = 65;
-static_assert(Avatar::arcadeDurationMs < arcadeIntervalMs);
-constexpr uint32_t seasonIntervalMs = 3 * 60 * 1000;
-constexpr uint32_t visitorIntervalMs = 30 * 1000;
-static_assert(Avatar::visitorDurationMs < visitorIntervalMs);
 constexpr uint32_t clockOverlayFrameIntervalMs = 65;
 uint16_t *frame = nullptr;
 Avatar::State state = Avatar::State::Idle;
@@ -28,11 +24,23 @@ uint32_t lastFrameTime = UINT32_MAX;
 bool displayedPcMicrophone = false;
 int displayedMinute = -1;
 uint32_t displayedArcadeTime = UINT32_MAX;
-Avatar::ArcadeGame displayedArcadeGame = Avatar::ArcadeGame::Count;
+uint32_t duelFrames = 0;
+IdleAnimations::DuelRotation duelRotation;
+IdleAnimations::Settings animations;
+uint32_t arcadeSince = 0;
+unsigned displayedAnimation = IdleAnimations::count;
+unsigned automaticGame = IdleAnimations::count;
+unsigned preview = IdleAnimations::count;
+uint32_t previewStart = 0;
+const char *previewName = nullptr;
 Avatar::ClockBell displayedBell = Avatar::ClockBell::Hidden;
 uint32_t displayedBellTime = 0;
 uint32_t displayedSeasonTime = UINT32_MAX;
 Avatar::VisitorFrame displayedVisitor;
+Avatar::CatFrame displayedCat;
+Avatar::CatScene catScene = Avatar::CatScene::Count;
+uint32_t clockVisibleSince = 0;
+bool catShown = false;
 uint32_t visitorPassNumber = 0;
 bool autoSleep = false;
 bool ready = false;
@@ -65,6 +73,49 @@ void updateLight(uint32_t now) {
 }
 
 bool companionCommand() {
+    if (strncmp(command, "companion idle ", 15) == 0) {
+        IdleAnimations::Settings next;
+        char extra;
+        const bool legacy = sscanf(command + 15, "%u %u %u %u %u %c", &next.enabled, &next.delay,
+                                   &next.pause, &next.season, &next.visitor, &extra) == 5;
+        if ((!legacy && sscanf(command + 15, "%u %u %u %u %u %u %c", &next.enabled, &next.delay,
+                               &next.pause, &next.season, &next.visitor, &next.catInterval, &extra) != 6)
+            || !next.valid()) {
+            Serial.println("IDLE invalid");
+            return true;
+        }
+        if (((next.enabled ^ animations.enabled) & ~(1u << IdleAnimations::cat)) != 0
+            || next.delay != animations.delay || next.pause != animations.pause)
+            arcadeSince = millis();
+        animations = next;
+        Serial.printf("IDLE settings %u %u %u %u %u", next.enabled, next.delay, next.pause, next.season, next.visitor);
+        if (!legacy) Serial.printf(" %u", next.catInterval);
+        Serial.println();
+        return true;
+    }
+    constexpr char arcade[] = "companion arcade ";
+    if (strncmp(command, arcade, sizeof(arcade) - 1) == 0) {
+        const char *name = command + sizeof(arcade) - 1;
+        if (strcmp(name, "stop") == 0) {
+            preview = IdleAnimations::count;
+            previewName = nullptr;
+            arcadeSince = millis();
+            Serial.println("ARCADE stopped");
+            return true;
+        }
+        for (unsigned i = 0; i < IdleAnimations::count; ++i) {
+            if (strcmp(name, IdleAnimations::names[i]) == 0 && Voice::state() == Avatar::State::Idle) {
+                preview = i;
+                previewStart = millis();
+                if (i == IdleAnimations::cat) catScene = IdleAnimations::nextCatScene(catScene, esp_random());
+                previewName = IdleAnimations::names[i];
+                displayedArcadeTime = UINT32_MAX;
+                return true;
+            }
+        }
+        Serial.println("ARCADE unavailable");
+        return true;
+    }
     unsigned light, rgb, quiet, animate;
     if (sscanf(command, "companion settings %u %x %u %u", &light, &rgb, &quiet, &animate) == 4
         && light <= 100 && rgb <= 0xFFFFFF && quiet <= 1 && animate <= 1) {
@@ -89,11 +140,11 @@ bool companionCommand() {
     return false;
 }
 
-void drawFrame(bool pcMicrophoneStreaming) {
+void drawFrame(bool pcMicrophoneStreaming, bool doublePixels) {
     if (pcMicrophoneStreaming) {
         Avatar::renderPcMicrophoneIndicator(frame);
     }
-    ready = Board::draw(frame);
+    ready = Board::draw(frame, doublePixels);
     if (ready) {
         displayedPcMicrophone = pcMicrophoneStreaming;
     } else {
@@ -122,6 +173,10 @@ void runCommand() {
         Serial.printf("theEyes ready=%d state=%s\n", ready, Avatar::name(state));
         return;
     }
+    if (strcmp(command, "duel status") == 0) {
+        Serial.printf("DUEL frames %lu %lu\n", static_cast<unsigned long>(duelFrames), millis());
+        return;
+    }
     if (strcmp(command, "clock status") == 0) {
         if (displayedMinute >= 0) {
             Serial.printf("CLOCK display %02d:%02d\n", displayedMinute / 60, displayedMinute % 60);
@@ -148,7 +203,7 @@ void runCommand() {
             const auto candidate = static_cast<Avatar::State>(index);
             if (strcmp(requested, Avatar::name(candidate)) == 0) {
                 autoSleep = false;
-                lastUse = millis();
+                arcadeSince = lastUse = millis();
                 selectState(candidate);
                 return;
             }
@@ -197,7 +252,7 @@ void setup() {
     Board::lightOn();
     Voice::begin();
     stateStarted = millis();
-    lastUse = stateStarted;
+    arcadeSince = lastUse = stateStarted;
     lastTap = stateStarted - 300;
     ready = true;
     Serial.println("theEyes ready=1 state=idle");
@@ -217,12 +272,19 @@ void loop() {
         const bool pcMicrophoneStreaming = Voice::pcMicrophoneStreaming();
         const Avatar::State voiceState = Voice::state();
         const uint32_t now = millis();
+        if (preview != IdleAnimations::count
+            && (tapped || voiceState != Avatar::State::Idle || now - previewStart >= IdleAnimations::duration(preview))) {
+            preview = IdleAnimations::count;
+            previewName = nullptr;
+            arcadeSince = now;
+            Serial.println("ARCADE stopped");
+        }
         if (nightMode && now - lastNightCheck >= 30000) {
             updateLight(now);
         }
         const bool waking = autoSleep && tapped;
         if (tapped || (voiceActive && voiceState != Avatar::State::Idle)) {
-            lastUse = now;
+            arcadeSince = lastUse = now;
             autoSleep = false;
             expressionDuration = 0;
             lastGlance = now;
@@ -270,18 +332,58 @@ void loop() {
             const bool ringing = Voice::alarmRinging();
             const bool sleeping = state == Avatar::State::Sleep && elapsed >= Avatar::sleepDurationMs;
             const uint32_t idleTime = drawAt - lastUse;
-            const uint32_t arcadePhase = idleTime % arcadeIntervalMs;
-            if (sleeping && !night && !ringing && idleTime >= arcadeIntervalMs && arcadePhase < Avatar::arcadeDurationMs) {
-                const uint32_t arcadeTime = arcadePhase / arcadeFrameIntervalMs * arcadeFrameIntervalMs;
-                const uint32_t arcadePass = idleTime / arcadeIntervalMs - 1;
-                const auto game = static_cast<Avatar::ArcadeGame>(
-                    arcadePass % static_cast<unsigned>(Avatar::ArcadeGame::Count));
-                if (arcadeTime != displayedArcadeTime || game != displayedArcadeGame || microphoneChanged) {
-                    Avatar::renderArcade(frame, game, arcadeTime);
-                    drawFrame(pcMicrophoneStreaming);
+            const bool previewing = preview != IdleAnimations::count;
+            IdleAnimations::Frame scene;
+            if (previewing) scene = {preview, drawAt - previewStart};
+            else if (!night && !ringing && voiceState == Avatar::State::Idle)
+                scene = animations.game(drawAt - arcadeSince);
+            if (catShown && (scene.id != IdleAnimations::count || !sleeping || night || ringing)) {
+                catShown = false;
+                Serial.println("IDLE stopped");
+            }
+            if (automaticGame != IdleAnimations::count && (previewing || scene.id != automaticGame)) {
+                automaticGame = IdleAnimations::count;
+                Serial.println("IDLE stopped");
+            }
+            if (scene.id != IdleAnimations::count) {
+                // Use the display loop's actual elapsed time for fast attacks, without
+                // snapping the same frame to both the 33 ms and the 65 ms clocks.
+                const bool duel = scene.id == static_cast<unsigned>(Avatar::ArcadeGame::Duel);
+                const uint32_t arcadeTime = duel ? scene.elapsed : scene.elapsed / arcadeFrameIntervalMs * arcadeFrameIntervalMs;
+                if (arcadeTime != displayedArcadeTime || scene.id != displayedAnimation || microphoneChanged) {
+                    const bool doublePixels = duel && !pcMicrophoneStreaming;
+                    if (scene.id < IdleAnimations::games) {
+                        const bool alternate = duel && duelRotation.select(drawAt, scene.elapsed);
+                        Avatar::renderArcade(frame, static_cast<Avatar::ArcadeGame>(scene.id), arcadeTime,
+                                             doublePixels, alternate);
+                    } else {
+                        std::tm local{};
+                        Board::localClock(local);
+                        Avatar::SeasonFrame weather;
+                        Avatar::VisitorFrame visitor;
+                        Avatar::CatFrame cat;
+                        if (scene.id == IdleAnimations::cat)
+                            cat = {arcadeTime, false, catScene};
+                        else if (scene.id < IdleAnimations::visitors)
+                            weather = {static_cast<Avatar::Season>(scene.id - IdleAnimations::games + 1), arcadeTime};
+                        else
+                            visitor = {static_cast<Avatar::ClockVisitor>(scene.id - IdleAnimations::visitors + 1), arcadeTime, 0, 0};
+                        Avatar::renderClock(frame, local.tm_hour, local.tm_min, Voice::alarmPending()
+                            ? Avatar::ClockBell::Pending : Avatar::ClockBell::Hidden, 0, weather, visitor, cat);
+                    }
+                    drawFrame(pcMicrophoneStreaming, doublePixels);
+                    if (ready && duel) ++duelFrames;
+                    if (ready && previewing && previewName && arcadeTime >= 520) {
+                        Serial.printf("ARCADE shown %s\n", previewName);
+                        previewName = nullptr;
+                    } else if (ready && !previewing && automaticGame != scene.id && arcadeTime >= 520) {
+                        automaticGame = scene.id;
+                        Serial.printf("IDLE shown %s\n", IdleAnimations::names[scene.id]);
+                    }
                     displayedArcadeTime = arcadeTime;
-                    displayedArcadeGame = game;
+                    displayedAnimation = scene.id;
                     displayedMinute = -1;
+                    lastFrameTime = UINT32_MAX;
                 }
                 lastDraw = drawAt;
                 delay(2);
@@ -291,21 +393,35 @@ void loop() {
 
             std::tm local = {};
             if ((ringing || sleeping) && Board::localClock(local)) {
+                if (displayedMinute < 0 || night || ringing) clockVisibleSince = drawAt;
+                auto cat = animations.catFrame(drawAt - clockVisibleSince);
+                const bool catActive = cat.elapsedMs < Avatar::catDurationMs;
+                if (catActive) {
+                    if (!catShown) catScene = IdleAnimations::nextCatScene(catScene, esp_random());
+                    cat.scene = catScene;
+                    cat.elapsedMs = cat.elapsedMs / clockOverlayFrameIntervalMs * clockOverlayFrameIntervalMs;
+                }
                 const int minute = local.tm_hour * 60 + local.tm_min;
                 const auto bell = ringing ? Avatar::ClockBell::Ringing
                     : Voice::alarmPending() ? Avatar::ClockBell::Pending : Avatar::ClockBell::Hidden;
                 const uint32_t bellTime = ringing ? elapsed / bellFrameInterval * bellFrameInterval : 0;
+                const uint32_t seasonIntervalMs = animations.season * 1000;
                 const uint32_t phase = idleTime % seasonIntervalMs;
+                const auto season = Avatar::seasonForMonth(local.tm_mon);
                 const bool animateSeason = sleeping && !night && !ringing && idleTime >= seasonIntervalMs
+                    && animations.includes(IdleAnimations::games + static_cast<unsigned>(season) - 1)
                     && phase < Avatar::seasonDurationMs;
                 const uint32_t seasonTime = animateSeason
                     ? phase / clockOverlayFrameIntervalMs * clockOverlayFrameIntervalMs
                     : UINT32_MAX;
                 const uint32_t clockAge = sleeping ? elapsed - Avatar::sleepDurationMs : 0;
+                const uint32_t visitorIntervalMs = animations.visitor * 1000;
                 const uint32_t visitorPhase = clockAge % visitorIntervalMs;
                 Avatar::VisitorFrame visitor = displayedVisitor;
+                const auto character = Avatar::visitorForMonth(local.tm_mon);
                 visitor.visitor = !night && !ringing && clockAge >= visitorIntervalMs && visitorPhase < Avatar::visitorDurationMs
-                    ? Avatar::visitorForMonth(local.tm_mon)
+                    && animations.includes(IdleAnimations::visitors + static_cast<unsigned>(character) - 1)
+                    ? character
                     : Avatar::ClockVisitor::None;
                 const bool visiting = visitor.visitor != Avatar::ClockVisitor::None;
                 visitor.elapsedMs = visiting
@@ -328,18 +444,25 @@ void loop() {
                 if (minute != displayedMinute || bell != displayedBell || bellTime != displayedBellTime
                     || seasonTime != displayedSeasonTime || visitor.elapsedMs != displayedVisitor.elapsedMs
                     || visitor.visitor != displayedVisitor.visitor || newVisitorPass
+                    || cat.elapsedMs != displayedCat.elapsedMs || cat.mirrored != displayedCat.mirrored
+                    || cat.scene != displayedCat.scene
                     || microphoneChanged) {
                     const Avatar::SeasonFrame weather = animateSeason
-                        ? Avatar::SeasonFrame{Avatar::seasonForMonth(local.tm_mon), seasonTime}
+                        ? Avatar::SeasonFrame{season, seasonTime}
                         : Avatar::SeasonFrame{};
-                    Avatar::renderClock(frame, local.tm_hour, local.tm_min, bell, bellTime, weather, visitor);
-                    drawFrame(pcMicrophoneStreaming);
+                    Avatar::renderClock(frame, local.tm_hour, local.tm_min, bell, bellTime, weather, visitor, cat);
+                    drawFrame(pcMicrophoneStreaming, false);
                     if (ready) {
                         displayedMinute = minute;
                         displayedBell = bell;
                         displayedBellTime = bellTime;
                         displayedSeasonTime = seasonTime;
                         displayedVisitor = visitor;
+                        displayedCat = cat;
+                        if (catShown != catActive) {
+                            catShown = catActive;
+                            Serial.println(catShown ? "IDLE shown cat" : "IDLE stopped");
+                        }
                     }
                 }
                 lastDraw = drawAt;
@@ -354,7 +477,7 @@ void loop() {
                 lastDraw = drawAt;
                 lastFrameTime = time;
                 Avatar::render(frame, state, time, voiceLevel, eyeColor);
-                drawFrame(pcMicrophoneStreaming);
+                drawFrame(pcMicrophoneStreaming, false);
             }
         }
     }

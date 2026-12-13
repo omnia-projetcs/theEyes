@@ -227,10 +227,15 @@ bool Board::begin() {
         && check(esp_lcd_panel_disp_on_off(panel, true), "LCD enable");
 }
 
-bool Board::draw(const uint16_t *pixels) {
-    static_assert(size % stripRows == 0);
+bool Board::draw(const uint16_t *pixels, bool doublePixels) {
+    static_assert(size % stripRows == 0 && stripRows % 2 == 0);
     for (int y = 0; y < size; y += stripRows) {
-        std::memcpy(strip, pixels + y * size, stripBytes);
+        if (doublePixels) {
+            // Write the enlarged pixels directly to the existing DMA strip.
+            expand2x(pixels + (y / 2) * (size / 2), strip, stripRows / 2);
+        } else {
+            std::memcpy(strip, pixels + y * size, stripBytes);
+        }
         if (!check(esp_lcd_panel_draw_bitmap(panel, 0, y, size, y + stripRows, strip), "LCD draw")
             || xSemaphoreTake(transferDone, pdMS_TO_TICKS(160)) != pdTRUE) {
             return false;

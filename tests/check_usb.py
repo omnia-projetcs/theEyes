@@ -27,7 +27,7 @@ def main():
     before = status()
     if not before["online"] or before["microphone"] or before["speaker"]:
         raise RuntimeError("Bob must be connected and idle")
-    args = ["--raw", "--properties", "{node.dont-fallback=true}", "--rate", "16000",
+    args = ["--raw", "--properties", "{node.dont-fallback=true node.dont-move=true}", "--rate", "16000",
             "--channels", "1", "--format", "s16", "-"]
     # A quiet, two-second test tone. The mic client discards all audio.
     tone = b"".join(struct.pack("<h", int(80 * math.sin(2 * math.pi * i * 440 / 16000))) for i in range(32000))

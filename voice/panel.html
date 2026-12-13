@@ -53,8 +53,28 @@
           <h3><svg><use href="#bell"/></svg>Réveil</h3>
           <div class="group">
             <form id="schedule">
-              <label for="time"><span id="alarm">Aucune alarme</span><small>Prochaine occurrence, heure de Paris</small></label>
+              <label for="time"><span id="alarm">Aucune alarme</span><small id="next-alarm">Heure de Paris</small></label>
               <div class="actions"><input id="time" type="time" required aria-label="Heure du réveil"><button class="primary">Régler</button></div>
+              <div id="weekly" hidden>
+                <label for="repeat">Répéter
+                  <select id="repeat">
+                    <option value="0">Une seule fois</option>
+                    <option value="31">Du lundi au vendredi</option>
+                    <option value="96">Le week-end</option>
+                    <option value="127">Tous les jours</option>
+                    <option disabled value="custom">Jours choisis</option>
+                  </select>
+                </label>
+                <div id="week" role="group" aria-label="Jours de répétition">
+                  <button type="button" aria-label="Lundi" aria-pressed="false">Lu</button>
+                  <button type="button" aria-label="Mardi" aria-pressed="false">Ma</button>
+                  <button type="button" aria-label="Mercredi" aria-pressed="false">Me</button>
+                  <button type="button" aria-label="Jeudi" aria-pressed="false">Je</button>
+                  <button type="button" aria-label="Vendredi" aria-pressed="false">Ve</button>
+                  <button type="button" aria-label="Samedi" aria-pressed="false">Sa</button>
+                  <button type="button" aria-label="Dimanche" aria-pressed="false">Di</button>
+                </div>
+              </div>
             </form>
             <button type="button" class="remove" id="cancel" hidden>Annuler le réveil</button>
           </div>
@@ -92,6 +112,37 @@
             <button data-face="hot">En sueur</button><button data-face="yawn">Somnolent</button>
           </div>
           <p>Les expressions s’affichent quand Bob est disponible, hors mode nuit.</p>
+          <div id="arcade" hidden>
+            <div class="heading">
+              <h3>Animations d’arcade</h3>
+              <button data-game="stop" type="button">Arrêter</button>
+            </div>
+            <div id="rotation" hidden>
+              <div class="group">
+                <label>Délai d’inactivité<select name="idle_delay" data-seconds="10"></select></label>
+                <label>Entre deux jeux<select name="idle_pause" data-seconds="0"></select></label>
+              </div>
+              <p id="rotation-status" role="status"></p>
+            </div>
+            <div id="games" class="faces"></div>
+            <p>Appuie sur le nom d’un jeu pour le voir pendant une minute sur Bob. Touche son écran pour reprendre la main.</p>
+            <details id="overlays" hidden>
+              <summary>Animations de l’horloge</summary>
+              <p>L’horloge suit les saisons. Tu peux essayer chaque animation toute l’année.</p>
+              <div class="group">
+                <label>Effets de saison<select name="season_interval" data-seconds="10"></select></label>
+                <div id="seasons"></div>
+              </div>
+              <div class="group">
+                <label>Visiteurs<select name="visitor_interval" data-seconds="5"></select></label>
+                <div id="visitors"></div>
+              </div>
+              <div id="clock-cat" class="group" hidden>
+                <label>Passage du chat<select name="cat_interval" data-seconds="30"></select></label>
+                <div id="cat"></div>
+              </div>
+            </details>
+          </div>
         </div>
         <div id="activity" class="page" hidden>
           <h3><svg><use href="#display"/></svg>Ordinateur</h3>

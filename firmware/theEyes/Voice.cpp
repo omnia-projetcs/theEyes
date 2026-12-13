@@ -12,6 +12,7 @@
 #include "Audio.h"
 #include "Board.h"
 #include "ImaAdpcm.h"
+#include "WeeklyAlarm.h"
 
 namespace {
 enum class Phase { Demo, Ready, Recording, Waiting, Receiving, Playing, Music, Ringing };
@@ -32,6 +33,7 @@ Phase phase = Phase::Demo;
 Preferences alarmStorage;
 bool alarmStorageReady = false;
 time_t alarmAt = 0;
+unsigned alarmDays = 0;
 bool resumeVoice = false;
 uint32_t nextAlarmTone = 0;
 int16_t alarmTone[alarmToneFrames] = {};
@@ -72,12 +74,14 @@ void ready(uint32_t now) {
     enter(Phase::Ready, now);
 }
 
-bool saveAlarm(time_t timestamp) {
-    if (alarmAt != timestamp) {
-        if (!alarmStorageReady || alarmStorage.putLong64("deadline", timestamp) != sizeof(int64_t)) {
+bool saveAlarm(time_t timestamp, unsigned days = 0) {
+    if (alarmAt != timestamp || alarmDays != days) {
+        const int64_t value = WeeklyAlarm::pack(timestamp, days);
+        if (!alarmStorageReady || alarmStorage.putLong64("deadline", value) != sizeof(value)) {
             return false;
         }
         alarmAt = timestamp;
+        alarmDays = days;
     }
     return true;
 }
@@ -114,8 +118,31 @@ bool alarmCommand(const char *request) {
         if (phase == Phase::Ringing) {
             status = Audio::playback() == Audio::Playback::Playing ? "sounding" : "ringing";
         }
-        Serial.printf("ALARM status %lld %s\n", static_cast<long long>(alarmAt),
-                      status);
+        if (alarmDays) {
+            Serial.printf("ALARM status %lld %s repeat %u\n", static_cast<long long>(alarmAt), status, alarmDays);
+        } else {
+            Serial.printf("ALARM status %lld %s\n", static_cast<long long>(alarmAt), status);
+        }
+    } else if (std::strncmp(request, "repeat ", 7) == 0 || std::strncmp(request, "next ", 5) == 0) {
+        const bool preview = request[0] == 'n';
+        char *end = nullptr;
+        const long days = std::strtol(request + (preview ? 5 : 7), &end, 10);
+        if (days < 1 || days > 127 || *end != ' ') {
+            Serial.println("VOICE error alarm-days");
+            return true;
+        }
+        const char *start = end + 1;
+        const long minute = std::strtol(start, &end, 10);
+        const time_t next = WeeklyAlarm::next(Board::clockTimestamp(), days, minute);
+        if (start == end || *end || !next) {
+            Serial.println("VOICE error alarm-time");
+        } else if (preview) {
+            Serial.printf("ALARM next %lld\n", static_cast<long long>(next));
+        } else if (!saveAlarm(next, days)) {
+            Serial.println("VOICE error alarm-storage");
+        } else {
+            Serial.printf("ALARM repeat %u %lld\n", alarmDays, static_cast<long long>(alarmAt));
+        }
     } else if (std::strcmp(request, "cancel") == 0) {
         if (!saveAlarm(0)) {
             Serial.println("VOICE error alarm-storage");
@@ -161,6 +188,10 @@ void startSession() {
     Serial.println("VOICE features pc-speaker");
     Serial.println("VOICE features pc-microphone");
     Serial.println("VOICE features companion");
+    Serial.println("VOICE features weekly");
+    Serial.println("VOICE features arcade");
+    Serial.println("VOICE features clock-cat");
+    Serial.println("VOICE features idle-animations");
 }
 
 void record(uint32_t now, bool retry = false) {
@@ -375,7 +406,9 @@ Packet takePacket(const char *request) {
 void Voice::begin() {
     alarmStorageReady = alarmStorage.begin("bob-alarm", false);
     if (alarmStorageReady && alarmStorage.isKey("deadline")) {
-        alarmAt = static_cast<time_t>(alarmStorage.getLong64("deadline", 0));
+        const int64_t value = alarmStorage.getLong64("deadline", 0);
+        alarmAt = WeeklyAlarm::deadline(value);
+        alarmDays = WeeklyAlarm::dayMask(value);
     }
 }
 
@@ -499,8 +532,11 @@ void Voice::tick(uint32_t now, bool tapped) {
         const time_t wallTime = Board::clockTimestamp();
         if (wallTime >= alarmAt) {
             const time_t late = wallTime - alarmAt;
-            if (!saveAlarm(0)) {
-                alarmAt = 0;
+            const time_t next = alarmDays
+                ? WeeklyAlarm::next(wallTime, alarmDays, WeeklyAlarm::minuteOfDay(alarmAt)) : 0;
+            if (!saveAlarm(next, next ? alarmDays : 0)) {
+                // Keep the next occurrence in RAM even if the NVS write failed.
+                alarmAt = next;
                 Serial.println("ALARM error alarm-storage");
             }
             if (late < alarmLateLimit) {

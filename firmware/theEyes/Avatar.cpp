@@ -1,5 +1,6 @@
 #include "Avatar.h"
 #include "ArcadeMaze.h"
+#include "ArcadeScenes.h"
 #include "Board.h"
 
 #include <algorithm>
@@ -40,11 +41,7 @@ constexpr Palette palettes[] = {
 
 static_assert(sizeof(palettes) / sizeof(*palettes) == static_cast<unsigned>(Avatar::State::Count));
 
-// Pixel data is written in the LCD's big-endian RGB565 order.
-constexpr uint16_t lcdColor(uint32_t rgb) {
-    const uint16_t rgb565 = ((rgb >> 8) & 0xF800) | ((rgb >> 5) & 0x07E0) | ((rgb >> 3) & 0x001F);
-    return (rgb565 << 8) | (rgb565 >> 8);
-}
+using Board::lcdColor;
 
 uint32_t blend(uint32_t from, uint32_t to, float amount) {
     uint32_t result = 0;
@@ -303,6 +300,141 @@ void drawVisitorSprite(uint16_t *pixels, const char *const (&sprite)[Height], co
                 }
             }
         }
+    }
+}
+
+// Small two-pixel tiles keep the cat on its own line above the clock.
+void drawClockCat(uint16_t *pixels, Avatar::CatFrame frame) {
+    if (frame.elapsedMs >= Avatar::catDurationMs) return;
+    const int t = frame.elapsedMs;
+    constexpr uint32_t colors[] = {
+        0x474351, 0x918E9C, 0xC5C3C9, 0xEBE8E2, 0xFFF9E8, 0x211F2A,
+        0xFFABA0, 0xFF7351, 0xFFCE55, 0xFFEE9C
+    };
+    constexpr const char *heads[][7] = {
+        {"0.....0.", "030..030", "03200230", "02211220", "02335350", "01233630", ".012330."}, // profile
+        {"0......0", "03....30", "03200230", "02122120", "03533530", "02366320", ".013310."}, // curious
+        {"0......0", "03....30", "03200230", "02122120", "03233230", "02366320", ".013310."}, // blink
+        {"0.....0.", "030..030", "03200230", "02211220", "02355330", "01233360", ".0123376"}, // tongue
+        {"0......0", "03....30", "03200230", "02222220", "05533550", "02366320", ".013310."}  // asleep
+    };
+    constexpr const char *tails[][6] = {
+        {".00.", "020.", "020.", "010.", ".021", "..01"},
+        {"..00", ".020", ".020", ".010", ".021", "..01"},
+        {"....", "....", "....", "00..", "0211", ".000"}
+    };
+    constexpr const char *back[] = {
+        ".0000000000", "01221212230", "02222223330", "01222333320", ".011111120."
+    };
+    constexpr const char *feet[][2] = {
+        {"02.01..02.01", "03.0...03.0."}, {".02.01.01.02", ".03.0..0..03"},
+        {"..01.02.01.02", "..0..03.0..03"}, {".01.02.02.01", ".0..03.03.0."}
+    };
+    constexpr const char *sitting[] = {
+        "....012330", "..00122330", ".012222330", "0222122330",
+        "0222112320", "0132102300", "0033303300"
+    };
+    constexpr const char *reach[] = {
+        ".....02230..03", "....012230.030", "...0122333330", "..012233300",
+        ".01222330", ".0222133330", "..011200030", "..0320", ".03030"
+    };
+    constexpr const char *paw[] = {"..03", ".030", "030.", "00.."};
+    constexpr const char *rest[] = {
+        "...00000000", "..0221222320", ".022222233330", "02212233333330", "0122222112233330", ".00000000000000"
+    };
+    constexpr const char *stretch[] = {
+        "..0000", ".0222200", "0222122200", "022222223300", "0120222233330",
+        "0120.012333330", "0120..001223330", "0130....0002233333330", "0330.......000000000"
+    };
+    auto put = [&](const auto &sprite, int x, int y) {
+        drawVisitorSprite(pixels, sprite, colors, {frame.mirrored ? size - x : x, y}, frame.mirrored, 1, 2);
+    };
+
+    constexpr int ground = 128;
+    const bool butterfly = frame.scene == Avatar::CatScene::Butterfly;
+    const bool nap = frame.scene == Avatar::CatScene::Nap;
+    const bool wash = frame.scene == Avatar::CatScene::Wash;
+    const bool walking = t < 5150 || t >= 12500;
+    const float jump = butterfly ? std::clamp((t - 7870) / 800.0f, 0.0f, 1.0f) : 0;
+    const int stop = butterfly ? 162 : 180;
+    const int leave = butterfly ? 192 : stop;
+    const int x = t < 5150 ? -18 + (stop + 18) * t / 5150
+                : t >= 12500 ? leave + (378 - leave) * (t - 12500) / 5500
+                : stop + std::lround(30 * jump);
+    const int y = ground - std::lround(4 * 19 * jump * (1 - jump));
+    const int tail = (t / 420) % 2;
+    const int restStart = nap ? 5600 : 8150;
+    const int stretchStart = nap ? 10300 : 5730;
+    const int washStart = wash ? 5870 : 9630;
+    if (walking) {
+        const int stride = (t / 145) % 4;
+        put(tails[tail], x - 16, y - 16);
+        put(feet[stride], x - 10, y - 4);
+        put(back, x - 10, y - 14 + stride % 2);
+        put(heads[0], x + 2, y - 24 + stride % 2);
+    } else if (butterfly && t >= 7870 && t < 8670) {
+        put(tails[2], x - 14, y - 14);
+        put(reach, x - 8, y - 18);
+        put(heads[0], x + 2, y - 29);
+    } else if ((nap || wash) && t >= restStart && t < 10300) {
+        // Lower the chin onto the paws, then breathe without moving the feet.
+        const int age = t - restStart;
+        const int down = std::min({age, 10300 - t, 520});
+        const bool asleep = nap && age >= 600 && t < 9750;
+        const int breath = asleep && (age / 670) % 2;
+        put(tails[2], x - (down < 260 ? 15 : 19), y - 12 - (asleep ? 0 : tail));
+        if (down < 260) put(sitting, x - 10, y - 14);
+        else {
+            put(rest, x - 14, y - 12 - breath);
+            put(paw, x + 12, y - 8);
+        }
+        put(heads[asleep ? 4 : (age / 170) % 10 == 5 ? 2 : 1],
+            x - 1 + down / 90, y - 26 + down / (nap ? 52 : 75));
+        if (asleep) {
+            constexpr const char *sleep[] = {"222", "..2", ".2.", "2..", "222"};
+            const int z = (age - 600) % 1540;
+            if (z < 1280) {
+                const int zx = x + 22 + z / 200;
+                drawVisitorSprite(pixels, sleep, colors, {frame.mirrored ? size - zx : zx, y - 20 - z / 95},
+                                  false, 1, z < 660 ? 1 : 2);
+            }
+        }
+    } else if (!butterfly && !wash && t >= stretchStart && t < stretchStart + 1800) {
+        const int age = t - stretchStart;
+        const int extension = std::min({age, 1800 - age, 540}) / 90;
+        put(tails[tail], x - 18, y - 17 - extension);
+        put(stretch, x - 14, y - 18);
+        put(heads[extension >= 5 ? 4 : 0], x + 1 + extension, y - 23 + extension);
+    } else {
+        const bool crouch = butterfly && ((t >= 7540 && t < 7870) || (t >= 8670 && t < 8950));
+        const bool grooming = !nap && t >= washStart && t < washStart + 1680;
+        const bool lick = grooming && (t - washStart) % 560 < 245;
+        const bool blink = (t >= 5740 && t < 5930) || (t >= 11600 && t < 11830);
+        const bool looking = !grooming && (!butterfly || t < 6230 || t >= 11310);
+        put(tails[2], x - 15, y - 12 - tail);
+        put(sitting, x - 10, y - 14);
+        put(heads[lick ? 3 : blink ? 2 : looking ? 1 : 0], x - 1, y - 26 + (crouch ? 5 : lick ? 3 : 0));
+        if (grooming) put(paw, x + 10, y - (lick ? 10 : 15));
+    }
+
+    if (butterfly && t >= 5860 && t < 9680) {
+        constexpr const char *wings[][4] = {
+            {"88...88", ".98589.", ".87578.", "..959.."},
+            {"..8.8..", "..959..", "..757..", "...5..."},
+            {"...5...", "..858..", ".89598.", ".77.77."}
+        };
+        // Drift towards the nose, climb just out of reach, then flutter away.
+        struct Key { int time, x, y; };
+        constexpr Key path[] = {{5860, 336, 85}, {6880, 202, 83}, {7550, 181, 99},
+                                {8270, 200, 81}, {8750, 244, 67}, {9680, 353, 89}};
+        int n = 1;
+        while (t > path[n].time) ++n;
+        const auto &a = path[n - 1], &b = path[n];
+        const float u = static_cast<float>(t - a.time) / (b.time - a.time);
+        constexpr int flap[] = {0, 1, 2, 1};
+        const int bx = std::lround(a.x + (b.x - a.x) * u + 3 * std::sin(t / 105.0f));
+        const int by = std::lround(a.y + (b.y - a.y) * u + 4 * std::sin(t / 87.0f));
+        put(wings[flap[(t / 85) % 4]], bx - 7, by - 4);
     }
 }
 
@@ -1191,26 +1323,40 @@ void drawSnakeDemo(uint16_t *pixels, uint32_t elapsedMs, float opacity) {
 }
 }
 
-void Avatar::renderArcade(uint16_t *pixels, ArcadeGame game, uint32_t elapsedMs) {
-    std::memset(pixels, 0, size * size * sizeof(uint16_t));
+void Avatar::renderArcade(uint16_t *pixels, ArcadeGame game, uint32_t elapsedMs, bool deferExpansion,
+                          bool alternateDuel) {
+    const bool compact = game == ArcadeGame::Duel && deferExpansion;
     if (elapsedMs >= arcadeDurationMs) {
+        const int side = compact ? size / 2 : size;
+        std::memset(pixels, 0, side * side * sizeof(uint16_t));
         return;
     }
+    // Duel repaints every row, including during the fades.
+    if (game != ArcadeGame::Duel) std::memset(pixels, 0, size * size * sizeof(uint16_t));
     constexpr float fadeMs = 520.0f;
     const float opacity = std::min({1.0f, elapsedMs / fadeMs, (arcadeDurationMs - elapsedMs) / fadeMs});
     switch (game) {
         case ArcadeGame::Space: drawSpaceDemo(pixels, elapsedMs, opacity); break;
         case ArcadeGame::Maze: drawMazeDemo(pixels, elapsedMs, opacity); break;
         case ArcadeGame::Snake: drawSnakeDemo(pixels, elapsedMs, opacity); break;
+        case ArcadeGame::Duel:
+        case ArcadeGame::Flight:
+        case ArcadeGame::Tower:
+        case ArcadeGame::Summit:
+            // Both Duel lineups have the same one-minute playback and fades.
+            if (game == ArcadeGame::Duel && alternateDuel) elapsedMs += arcadeDurationMs;
+            ArcadeScenes::render(pixels, game, elapsedMs, opacity, compact);
+            break;
         case ArcadeGame::Count: break;
     }
 }
 
 void Avatar::renderClock(uint16_t *pixels, int hour, int minute, ClockBell bell, uint32_t bellTimeMs,
-                         SeasonFrame weather, VisitorFrame visitor) {
+                         SeasonFrame weather, VisitorFrame visitor, CatFrame cat) {
     std::memset(pixels, 0, size * size * sizeof(uint16_t));
     drawSeason(pixels, weather);
     drawClockVisitor(pixels, visitor);
+    if (bell != ClockBell::Ringing) drawClockCat(pixels, cat);
     constexpr int top = center - 39;
     constexpr uint32_t clockColor = 0xB6DACB;
     constexpr uint16_t color = lcdColor(clockColor);
