@@ -34,6 +34,7 @@ Preferences alarmStorage;
 bool alarmStorageReady = false;
 time_t alarmAt = 0;
 unsigned alarmDays = 0;
+bool alarmPaused = false;
 bool resumeVoice = false;
 uint32_t nextAlarmTone = 0;
 int16_t alarmTone[alarmToneFrames] = {};
@@ -74,14 +75,15 @@ void ready(uint32_t now) {
     enter(Phase::Ready, now);
 }
 
-bool saveAlarm(time_t timestamp, unsigned days = 0) {
-    if (alarmAt != timestamp || alarmDays != days) {
-        const int64_t value = WeeklyAlarm::pack(timestamp, days);
+bool saveAlarm(time_t timestamp, unsigned days = 0, bool paused = false) {
+    if (alarmAt != timestamp || alarmDays != days || alarmPaused != paused) {
+        const int64_t value = WeeklyAlarm::pack(timestamp, days, paused);
         if (!alarmStorageReady || alarmStorage.putLong64("deadline", value) != sizeof(value)) {
             return false;
         }
         alarmAt = timestamp;
         alarmDays = days;
+        alarmPaused = paused;
     }
     return true;
 }
@@ -118,7 +120,9 @@ bool alarmCommand(const char *request) {
         if (phase == Phase::Ringing) {
             status = Audio::playback() == Audio::Playback::Playing ? "sounding" : "ringing";
         }
-        if (alarmDays) {
+        if (alarmPaused) {
+            Serial.println("ALARM status 0 quiet");
+        } else if (alarmDays) {
             Serial.printf("ALARM status %lld %s repeat %u\n", static_cast<long long>(alarmAt), status, alarmDays);
         } else {
             Serial.printf("ALARM status %lld %s\n", static_cast<long long>(alarmAt), status);
@@ -409,6 +413,7 @@ void Voice::begin() {
         const int64_t value = alarmStorage.getLong64("deadline", 0);
         alarmAt = WeeklyAlarm::deadline(value);
         alarmDays = WeeklyAlarm::dayMask(value);
+        alarmPaused = (value & WeeklyAlarm::pausedBit) != 0;
     }
 }
 
@@ -421,7 +426,23 @@ bool Voice::pcMicrophoneStreaming() {
 }
 
 bool Voice::alarmPending() {
-    return alarmAt != 0;
+    return alarmAt != 0 && !alarmPaused;
+}
+
+int Voice::alarmMinute() {
+    return alarmAt ? WeeklyAlarm::minuteOfDay(alarmAt) : -1;
+}
+
+bool Voice::toggleAlarm() {
+    if (!alarmAt) return false;
+    const time_t next = alarmPaused ? WeeklyAlarm::resume(Board::clockTimestamp(), alarmAt, alarmDays) : alarmAt;
+    if (!next || !saveAlarm(next, alarmDays, !alarmPaused)) {
+        Serial.println("ALARM error toggle");
+        return false;
+    }
+    Serial.printf("ALARM changed %lld %u\n", static_cast<long long>(alarmPending() ? alarmAt : 0),
+                  alarmPending() ? alarmDays : 0);
+    return true;
 }
 
 bool Voice::alarmRinging() {
@@ -528,7 +549,7 @@ bool Voice::runCommand(const char *command) {
 }
 
 void Voice::tick(uint32_t now, bool tapped) {
-    if (alarmAt && phase != Phase::Ringing) {
+    if (alarmPending() && phase != Phase::Ringing) {
         const time_t wallTime = Board::clockTimestamp();
         if (wallTime >= alarmAt) {
             const time_t late = wallTime - alarmAt;

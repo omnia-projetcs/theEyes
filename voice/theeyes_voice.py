@@ -217,6 +217,11 @@ class Device:
                 if self.companion and line.startswith(b"ARCADE "):
                     game = line[13:].decode("ascii", errors="replace") if line.startswith(b"ARCADE shown ") else ""
                     self.companion.status["preview"] = game
+                if self.companion and line.startswith(b"ALARM changed "):
+                    change = re.fullmatch(rb"ALARM changed (\d{1,10}) (\d{1,3})", line)
+                    if change and int(change[2]) <= 127:
+                        self.alarm_days = int(change[2])
+                        self.companion.status.update(alarm=int(change[1]), alarm_days=self.alarm_days, alarm_error="")
                 if line == b"VOICE features pc-microphone" and self.pc_microphone is not None:
                     self.pc_microphone_supported = True
                     self.pc_microphone.start()

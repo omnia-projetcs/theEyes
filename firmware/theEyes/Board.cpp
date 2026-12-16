@@ -16,7 +16,6 @@ namespace {
 constexpr int backlightPin = 5;
 constexpr int touchInterruptPin = 4;
 constexpr int bootButtonPin = 0;
-constexpr uint32_t buttonDebounceMs = 30;
 constexpr uint8_t expander = 0x20;
 constexpr uint8_t touchController = 0x15;
 constexpr uint8_t rtc = 0x51;  // PCF85063, stored in UTC.
@@ -33,27 +32,11 @@ esp_lcd_panel_handle_t panel = nullptr;
 SemaphoreHandle_t transferDone = nullptr;
 uint16_t *strip = nullptr;
 volatile bool touchPending = false;
-bool rawButtonPressed = false;
-bool stableButtonPressed = false;
+BootButton bootButton;
 bool dimmable = false;
-uint32_t buttonChangedAt = 0;
 
 void ARDUINO_ISR_ATTR onTouch() {
     touchPending = true;
-}
-
-bool buttonTapped() {
-    const uint32_t now = millis();
-    const bool pressed = digitalRead(bootButtonPin) == LOW;
-    if (pressed != rawButtonPressed) {
-        rawButtonPressed = pressed;
-        buttonChangedAt = now;
-    }
-    if (pressed == stableButtonPressed || now - buttonChangedAt < buttonDebounceMs) {
-        return false;
-    }
-    stableButtonPressed = pressed;
-    return pressed;
 }
 
 bool onTransferDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void *context) {
@@ -153,7 +136,7 @@ bool Board::begin() {
     }
     startLocalClock();
     pinMode(bootButtonPin, INPUT_PULLUP);
-    rawButtonPressed = stableButtonPressed = digitalRead(bootButtonPin) == LOW;
+    bootButton = BootButton(digitalRead(bootButtonPin) == LOW);
     pinMode(touchInterruptPin, INPUT_PULLUP);
     writeRegister(touchController, 0xFE, 1);
     attachInterrupt(touchInterruptPin, onTouch, FALLING);
@@ -244,17 +227,20 @@ bool Board::draw(const uint16_t *pixels, bool doublePixels) {
     return true;
 }
 
-bool Board::tapped() {
-    const bool buttonTap = buttonTapped();
+BootButton::Event Board::bootEvent(uint32_t now) {
+    return bootButton.poll(digitalRead(bootButtonPin) == LOW, now);
+}
+
+bool Board::screenTapped() {
     if (!touchPending) {
-        return buttonTap;
+        return false;
     }
     touchPending = false;
     uint8_t report[4] = {};
     if (!readRegister(touchController, 0x01, report, sizeof(report))) {
-        return buttonTap;
+        return false;
     }
-    return buttonTap || report[0] == 0x05 || (report[1] != 0 && (report[2] >> 6) == 0);
+    return report[0] == 0x05 || (report[1] != 0 && (report[2] >> 6) == 0);
 }
 
 void Board::lightOn() {

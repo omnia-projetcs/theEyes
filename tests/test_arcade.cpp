@@ -1,0 +1,197 @@
+#include "ArcadeFlight.h"
+#include "Avatar.h"
+#include "Board.h"
+
+#include <algorithm>
+#include <cassert>
+#include <iterator>
+
+namespace {
+using Game = Avatar::ArcadeGame;
+constexpr int size = Board::size;
+uint16_t pixels[size * size];
+
+void checkFlight() {
+    using namespace ArcadeFlight;
+    bool incoming = false, outgoing = false, upgraded = false, escaped = false, damaged = false;
+    bool twinVolley = false, tripleVolley = false, bossPickup = false;
+    int score = 0, losses = 0, repairs = 0, pickups = 0;
+    Round previous{};
+    for (int ms = 0; ms < int(Avatar::arcadeDurationMs); ms += tickMs) {
+        const auto &r = advance(ms);
+        assert(r.ms == ms && r.player.hp >= 0 && r.player.hp <= armor);
+        int volley = 0;
+        for (unsigned j = 0; j < std::size(r.shots); ++j) {
+            const auto &s = r.shots[j], &old = previous.shots[j];
+            if (!s.damage) continue;
+            if (old.damage) {
+                assert(s.hostile == old.hostile && s.pos.x == old.pos.x);
+                assert(s.hostile ? s.pos.y > old.pos.y : s.pos.y < old.pos.y);
+                incoming |= s.hostile;
+                outgoing |= !s.hostile;
+            } else if (s.hostile) {
+                ++volley;
+            } else {
+                assert(s.damage == (ms < r.poweredUntil ? 2 : 1));
+                upgraded |= s.damage > 1;
+            }
+        }
+        for (unsigned j = 0; j < std::size(r.enemies); ++j) {
+            const auto &e = r.enemies[j];
+            if (e.destroyedAt == ms) {
+                assert(!e.hp && e.hitAt == ms);
+                score += e.heavy ? 500 : 100;
+            } else if (!e.hp && previous.enemies[j].hp) escaped = true;
+            if (e.hp && e.hitAt == ms) damaged = true;
+        }
+        const auto &boss = r.boss;
+        if (ms < bossStartMs) {
+            assert(!boss.hp);
+        } else {
+            for (const auto &e : r.enemies) assert(!e.hp);
+            if (ms == bossStartMs) assert(boss.hp == bossHp);
+            else assert(boss.hp <= previous.boss.hp);
+            if (boss.hp < previous.boss.hp) assert(boss.hitAt == ms);
+            if (boss.hp > bossHp / 2) {
+                assert(volley <= 2);
+                twinVolley |= volley == 2;
+            } else {
+                tripleVolley |= volley == 3;
+                bossPickup |= r.pickupAt == ms;
+            }
+            if (boss.destroyedAt == ms) {
+                assert(!boss.hp && boss.hitAt == ms && previous.boss.hp > 0);
+                assert(ms + 1200 < int(Avatar::arcadeDurationMs)); // Leave time for the blast and score.
+                score += bossPoints;
+            }
+        }
+        assert(r.score == score);
+        if (r.player.hp < previous.player.hp) {
+            assert(r.player.hitAt == ms);
+            ++losses;
+        }
+        if (r.pickupAt == ms) {
+            assert(previous.falling && !r.falling && r.poweredUntil == ms + boostMs);
+            ++pickups;
+            if (r.player.hp > previous.player.hp) ++repairs;
+        }
+        previous = r;
+    }
+    assert(incoming && outgoing && upgraded && escaped && damaged);
+    assert(losses && repairs && pickups > 1 && score > 0);
+    assert(twinVolley && tripleVolley && bossPickup);
+    assert(previous.boss.destroyedAt > bossStartMs && !previous.boss.hp && previous.player.hp);
+    // A restart followed by a single late frame produces the same outcome.
+    assert(advance(0).score == 0);
+    const auto &late = advance(Avatar::arcadeDurationMs - 1);
+    assert(late.ms == previous.ms && late.score == score && late.player.hp == previous.player.hp);
+    assert(late.boss.destroyedAt == previous.boss.destroyedAt);
+    assert(late.poweredUntil == previous.poweredUntil);
+}
+
+bool contains(int left, int top, int right, int bottom, uint32_t color) {
+    for (int y = top; y < bottom; ++y)
+        for (int x = left; x < right; ++x)
+            if (pixels[2 * y * size + 2 * x] == Board::lcdColor(color)) return true;
+    return false;
+}
+
+void checkSummit() {
+    auto show = [](int ms) { Avatar::renderArcade(pixels, Game::Summit, ms); };
+    // These are foreground features, independent of the sky gradient.
+    constexpr uint32_t landmarks[] = {0x40CB75, 0x22624D, 0xAC1740, 0xD12AC4, 0xB9FDFF, 0xE42C60};
+    for (int i = 0; i < 6; ++i) {
+        show(i * 10000 + 700);
+        assert(contains(15, 70, 165, 165, landmarks[i]));
+    }
+    show(1000);
+    assert(contains(60, 96, 78, 114, 0x933ACF)); // Stomp the bat.
+    show(1250);
+    assert(contains(52, 124, 72, 143, 0x933ACF)); // It falls as the fox rebounds.
+    assert(contains(60, 48, 77, 70, 0xFF9B38));
+    show(3500);
+    assert(contains(80, 78, 110, 100, 0xF03B4B));
+    show(3750);
+    assert(!contains(80, 78, 110, 100, 0xF03B4B)); // Crab knocked off the platform.
+    show(5000);
+    assert(contains(58, 84, 78, 103, 0x394467)); // Spikes pass below the fox.
+    assert(contains(60, 33, 77, 58, 0xFF9B38));
+
+    // The cart clears a broken rail, then the fox climbs in both directions.
+    show(10700);
+    assert(contains(55, 100, 82, 115, 0x5280A0));
+    show(11700);
+    assert(contains(55, 68, 82, 80, 0x5280A0));
+    assert(contains(48, 110, 82, 154, 0x394467));
+    show(21100);
+    assert(contains(120, 76, 142, 100, 0xFF9B38));
+    show(21875);
+    assert(contains(80, 36, 110, 60, 0xFF9B38));
+    assert(contains(80, 100, 110, 130, 0x933ACF));
+    show(22400);
+    assert(contains(50, 80, 70, 100, 0xFF9B38));
+
+    // Swim below the first urchin and above the next, then jump on the board.
+    show(30700);
+    assert(contains(60, 95, 78, 125, 0xFF9B38));
+    assert(contains(50, 46, 90, 75, 0x394467));
+    show(32310);
+    assert(contains(60, 45, 78, 70, 0xFF9B38));
+    assert(contains(50, 110, 90, 144, 0x394467));
+    show(40700);
+    assert(contains(55, 123, 80, 136, 0xF52D65));
+    show(41320);
+    assert(contains(55, 70, 80, 82, 0xF52D65));
+}
+
+void checkDragon() {
+    auto show = [](int ms) { Avatar::renderArcade(pixels, Game::Summit, ms); };
+    auto gauge = [](int hp) {
+        for (int i = 0; i < 3; ++i)
+            assert(contains(57 + i * 23, 33, 78 + i * 23, 37, 0xFA224A) == (i < hp));
+    };
+    show(51580);
+    assert(contains(88, 83, 135, 125, 0xDC2351));
+    assert(contains(54, 108, 75, 129, 0xBD1641)); // First fireball under the jump.
+    for (int i = 0; i < 3; ++i) {
+        const int impact = 52450 + i * 2600;
+        show(impact - 1);
+        gauge(3 - i);
+        assert(contains(101, 55, 117, 72, 0xFF9B38));
+        assert(contains(102, 80, 112, 91, 0x13AAAD));
+        show(impact);
+        gauge(2 - i);
+        assert(contains(100, 73, 116, 88, 0x78FDE5));
+    }
+    show(57100);
+    assert(contains(105, 85, 140, 123, 0xFF4A24)); // Final phase, three flames.
+    for (int x : {26, 56, 80}) assert(contains(x - 6, 96, x + 7, 138, 0xBD1641));
+    assert(!contains(101, 17, 102, 18, 0xFFCE55)); // 01190 before victory.
+    show(59100);
+    gauge(0);
+    assert(!contains(100, 80, 150, 135, 0xFF4A24));
+    assert(contains(101, 17, 102, 18, 0xFFCE55)); // 03190 with the bonus.
+    assert(contains(87, 88, 93, 95, 0xE42C60)); // Crown on the fox.
+}
+
+void checkRedraws(Game game) {
+    static uint16_t replay[size * size];
+    for (uint32_t t : {0u, 520u, 1575u, 4631u, 9999u, 30000u, 49999u, 50000u, 52800u,
+                       56300u, 57650u, 58400u, 59999u, 60000u, UINT32_MAX}) {
+        Avatar::renderArcade(pixels, game, t);
+        Avatar::renderArcade(replay, game, 0);
+        Avatar::renderArcade(replay, game, t);
+        assert(std::equal(std::begin(pixels), std::end(pixels), replay));
+        if (!t || t >= Avatar::arcadeDurationMs)
+            assert(std::all_of(std::begin(pixels), std::end(pixels), [](uint16_t v) { return !v; }));
+    }
+}
+}
+
+int main() {
+    checkFlight();
+    checkSummit();
+    checkDragon();
+    checkRedraws(Game::Flight);
+    checkRedraws(Game::Summit);
+}

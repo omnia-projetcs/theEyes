@@ -33,6 +33,29 @@ struct Frame {
     uint32_t elapsed = 0;
 };
 
+// Manual BOOT sequence, independent of the switches for automatic playback.
+struct Standalone {
+    static constexpr unsigned faces = static_cast<unsigned>(Avatar::State::Count);
+    static constexpr unsigned end = 1 + faces + count;
+    unsigned position = end;
+
+    bool active() const { return position != end; }
+    bool onClock() const { return position == 0 || (active() && position > faces); }
+    Avatar::State face() const {
+        if (!active()) return Avatar::State::Idle;
+        return onClock() ? Avatar::State::Sleep : static_cast<Avatar::State>(position - 1);
+    }
+    void advance(bool clockVisible) {
+        if (!active()) position = clockVisible ? 1 : 0;
+        else position = (position + 1) % end;
+    }
+    Frame animation(uint32_t elapsed) const {
+        if (!active() || position <= faces) return {};
+        const unsigned id = position - faces - 1;
+        return elapsed < duration(id) ? Frame{id, elapsed} : Frame{};
+    }
+};
+
 // Use the playback start, independent of redraws, sleep and the microphone.
 // This also catches consecutive automatic games with no pause between them.
 struct DuelRotation {

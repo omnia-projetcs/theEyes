@@ -109,6 +109,21 @@ class WeeklyTests(unittest.TestCase):
         self.assertTrue(self.bob.status["alarm_error"])
         self.assertFalse(self.bob.status["alarm_pending"])
 
+    def test_button_updates_panel_even_during_another_exchange(self):
+        with patch("theeyes_voice.serial.Serial"):
+            dev = Device("test")
+            dev.companion = self.bob
+            stamp = int(self.monday.timestamp())
+            dev.received.extend(f"ALARM changed {stamp} 31\nVOICE pong\n".encode())
+            dev.wait("VOICE pong")
+            self.assertEqual(self.bob.status["alarm"], stamp)
+            self.assertEqual(self.bob.status["alarm_days"], 31)
+            dev.received.extend(b"ALARM changed 0 0\n")
+            dev.line()
+            self.assertEqual(self.bob.status["alarm"], 0)
+            self.assertEqual(self.bob.status["alarm_days"], 0)
+            self.assertEqual(dev.alarm_days, 0)
+
     def test_arcade_commands_stay_on_the_usb_loop(self):
         device = Mock(companion_supported=True)
         self.bob.status["arcade"] = True

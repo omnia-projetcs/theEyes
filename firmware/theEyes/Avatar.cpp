@@ -1331,8 +1331,9 @@ void Avatar::renderArcade(uint16_t *pixels, ArcadeGame game, uint32_t elapsedMs,
         std::memset(pixels, 0, side * side * sizeof(uint16_t));
         return;
     }
-    // Duel repaints every row, including during the fades.
-    if (game != ArcadeGame::Duel) std::memset(pixels, 0, size * size * sizeof(uint16_t));
+    // These three scenes repaint every row, including during the fades.
+    if (game != ArcadeGame::Duel && game != ArcadeGame::Flight && game != ArcadeGame::Summit)
+        std::memset(pixels, 0, size * size * sizeof(uint16_t));
     constexpr float fadeMs = 520.0f;
     const float opacity = std::min({1.0f, elapsedMs / fadeMs, (arcadeDurationMs - elapsedMs) / fadeMs});
     switch (game) {
@@ -1360,10 +1361,14 @@ void Avatar::renderClock(uint16_t *pixels, int hour, int minute, ClockBell bell,
     constexpr int top = center - 39;
     constexpr uint32_t clockColor = 0xB6DACB;
     constexpr uint16_t color = lcdColor(clockColor);
-    clockDigit(pixels, hour / 10, center - 109, top, color);
-    clockDigit(pixels, hour % 10, center - 56, top, color);
-    clockDigit(pixels, minute / 10, center + 12, top, color);
-    clockDigit(pixels, minute % 10, center + 65, top, color);
+    if (hour < 0) {
+        for (int x : {-109, -56, 12, 65}) clockSegment(pixels, center + x + 7, top + 36, 30, 7, color);
+    } else {
+        clockDigit(pixels, hour / 10, center - 109, top, color);
+        clockDigit(pixels, hour % 10, center - 56, top, color);
+        clockDigit(pixels, minute / 10, center + 12, top, color);
+        clockDigit(pixels, minute % 10, center + 65, top, color);
+    }
     ellipse(pixels, center, center - 15, 4, 4, clockColor);
     ellipse(pixels, center, center + 15, 4, 4, clockColor);
 
@@ -1381,6 +1386,30 @@ void Avatar::renderClock(uint16_t *pixels, int hour, int minute, ClockBell bell,
             hline(pixels, x - halfWidths[row], x + halfWidths[row], bellTop + row, fill);
         }
         ellipse(pixels, center + std::lround(slope * 17), bellTop + 17, 3, 2, bellColor);
+    }
+}
+
+void Avatar::renderAlarmSwitch(uint16_t *pixels, int minuteOfDay, bool enabled) {
+    const bool valid = minuteOfDay >= 0;
+    renderClock(pixels, valid ? minuteOfDay / 60 : -1, minuteOfDay % 60);
+    const uint32_t color = !valid ? 0xFFB63F : enabled ? 0x59E698 : 0xFF525C;
+    const auto fill = lcdColor(color);
+    ellipse(pixels, center, 74, 5, 6, color);
+    ellipse(pixels, center, 92, 18, 18, color);
+    for (int y = 92; y <= 110; ++y) {
+        const int half = 18 + std::max(0, y - 102);
+        hline(pixels, center - half, center + half, y, fill);
+    }
+    ellipse(pixels, center, 117, 6, 4, color);
+    if (valid && enabled) {
+        arc(pixels, center, 92, 29, 29, 199, 48, color, 3);
+        arc(pixels, center, 92, 29, 29, 293, 48, color, 3);
+    } else if (valid) {
+        for (int i = -5; i <= 5; ++i) stroke(pixels, center - 26 + i, 67, 52, 52, 0);
+        for (int i = -2; i <= 2; ++i) stroke(pixels, center - 26 + i, 67, 52, 52, fill);
+    } else {
+        clockSegment(pixels, center - 2, 84, 5, 14, 0);
+        ellipse(pixels, center, 103, 2, 2, 0);
     }
 }
 

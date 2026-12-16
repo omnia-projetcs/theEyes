@@ -1,9 +1,11 @@
 #include "ArcadeScenes.h"
+#include "ArcadeFlight.h"
 #include "Board.h"
 #include "DuelSprites.h"
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace {
 constexpr int width = Board::size / 2;
@@ -112,6 +114,12 @@ void sparks(const Canvas &c, int x, int y, int age, Color color) {
     }
 }
 
+Color mix(Color a, Color b, unsigned p) {
+    constexpr unsigned rb = 0xFF00FF, green = 0xFF00;
+    return ((((a & rb) * (256 - p) + (b & rb) * p) >> 8) & rb)
+         | ((((a & green) * (256 - p) + (b & green) * p) >> 8) & green);
+}
+
 // Four bouts on the waterfront. Positions, contacts and the two life bars all
 // use the same timeline, so a late frame never slows down the choreography.
 namespace Battle {
@@ -154,7 +162,7 @@ constexpr Hero member(int side, int round, int slot) {
     return rosters[round][side][slot];
 }
 
-void heroSprite(const Canvas &c, Hero id, int x, int foot, int dir, const Frame &frame, int step = 1) {
+void heroSprite(const Canvas &c, Hero id, int x, int foot, int dir, const Frame &frame, int step = 1, Color tint = 0) {
     const auto &hero = characters[id];
     const int left = x - dir * (frame.pivot / step);
     const int top = foot - frame.height / step + 1;
@@ -166,19 +174,13 @@ void heroSprite(const Canvas &c, Hero id, int x, int foot, int dir, const Frame 
             do { u += step; } while (u < frame.width && line[u] == cell);
             if (cell == '.') continue;
             const int dx = dir > 0 ? start / step : 1 - u / step;
-            c.box(left + dx, top + row / step, (u - start) / step, 1, hero.palette[cell - 'A']);
+            c.box(left + dx, top + row / step, (u - start) / step, 1, tint ? tint : hero.palette[cell - 'A']);
         }
     }
 }
 
 void portrait(const Canvas &c, Hero id, int x, int foot, int dir, int step = 1) {
     heroSprite(c, id, x, foot, dir, {characters[id].face, 24, 24, 12, 0}, step);
-}
-
-Color mix(Color a, Color b, unsigned p) {
-    constexpr unsigned rb = 0xFF00FF, green = 0xFF00;
-    return ((((a & rb) * (256 - p) + (b & rb) * p) >> 8) & rb)
-         | ((((a & green) * (256 - p) + (b & green) * p) >> 8) & green);
 }
 
 void waterfront(const Canvas &c, int ms, int round) {
@@ -276,45 +278,48 @@ void waterfront(const Canvas &c, int ms, int round) {
     c.line(90, 150, 96, 146, s.edge, 2);
 }
 
+enum Defense { Open, Block, Dodge };
+
 struct Hit {
     int time, center, side;
     Motion move;
-    bool blocked = false, relay = false;
+    Defense defense = Open;
+    bool relay = false, super = false;
 };
 
 constexpr int roundMs = Avatar::arcadeDurationMs / 2;
 // Contact times in ms. The opening pair trades seven blows before the
 // first tag. From there the teams take turns tagging every 3.6 seconds.
 constexpr Hit sequence[] = {
-    {  650, 94, 0, Motion::Jab, true}, { 1190, 86, 1, Motion::Sweep},
+    {  650, 94, 0, Motion::Jab, Block}, { 1190, 86, 1, Motion::Sweep},
     { 1760, 92, 0, Motion::Cross},     { 2880, 93, 0, Motion::Special},
-    { 3550, 90, 1, Motion::Jab, true}, { 4720, 87, 1, Motion::Special},
+    { 3550, 90, 1, Motion::Jab, Block}, { 4720, 87, 1, Motion::Special},
     { 5400, 95, 0, Motion::High},
 
-    { 6200, 80, 1, Motion::Flight, true, true},
-    { 6950, 90, 0, Motion::Cross, true}, { 7580, 83, 1, Motion::Sweep},
+    { 6200, 80, 1, Motion::Flight, Block, true},
+    { 6950, 90, 0, Motion::Cross, Block}, { 7580, 83, 1, Motion::Sweep, Dodge},
     { 8750, 93, 1, Motion::Special},
 
-    { 9800, 90, 0, Motion::High, false, true},
-    {10460, 84, 1, Motion::Cross, true}, {11120, 92, 0, Motion::Sweep},
+    { 9800, 90, 0, Motion::High, Open, true},
+    {10460, 84, 1, Motion::Cross, Block}, {11120, 92, 0, Motion::Sweep, Dodge},
     {12300, 88, 0, Motion::Special},
 
-    {13400, 82, 1, Motion::Jab, false, true},
-    {14000, 78, 1, Motion::Cross, true}, {14580, 88, 0, Motion::Jab},
+    {13400, 82, 1, Motion::Jab, Open, true},
+    {14000, 78, 1, Motion::Cross, Block}, {14580, 88, 0, Motion::Jab},
     {15740, 96, 1, Motion::Special},
 
-    {17000, 99, 0, Motion::Sweep, true, true},
+    {17000, 99, 0, Motion::Sweep, Block, true},
     {17720, 88, 1, Motion::Jab}, {18280, 95, 0, Motion::Jab},
     {19460, 88, 0, Motion::Special},
 
-    {20600, 82, 1, Motion::High, false, true},
-    {21300, 92, 0, Motion::Cross, true}, {21950, 84, 1, Motion::Sweep},
-    {22640, 96, 0, Motion::Flight, true}, {23300, 87, 1, Motion::Jab},
+    {20600, 82, 1, Motion::High, Open, true},
+    {21300, 92, 0, Motion::Cross, Block}, {21950, 84, 1, Motion::Sweep},
+    {22640, 96, 0, Motion::Flight, Block}, {23300, 87, 1, Motion::Jab},
 
-    {24200, 92, 0, Motion::Flight, false, true},
-    {24900, 84, 1, Motion::Cross, true}, {25440, 90, 0, Motion::Jab},
+    {24200, 92, 0, Motion::Flight, Open, true},
+    {24900, 84, 1, Motion::Cross, Block}, {25440, 90, 0, Motion::Jab, Dodge},
     {26600, 96, 0, Motion::Special}, {27240, 87, 1, Motion::Jab},
-    {27850, 92, 0, Motion::Cross, true}, {29030, 86, 1, Motion::Special}
+    {27850, 92, 0, Motion::Cross, Block}, {29030, 86, 1, Motion::Special}
 };
 
 constexpr int windup = 870, recovery = 360;
@@ -343,7 +348,7 @@ int reach(const Hit &hit, int round) {
     if (ranged(id, hit.move)) return 90;
     const auto &contact = contactPose(id, hit.move);
     // Leave room for the eight-pixel lunge and the defender's leading shoulder.
-    return std::clamp(contact.width - contact.pivot + 19, 40, 82) + (hit.blocked ? 5 : 0);
+    return std::clamp(contact.width - contact.pivot + 19, 40, 82) + (hit.defense == Block ? 5 : 0);
 }
 
 int jumpHeight(Hero id) {
@@ -450,6 +455,92 @@ void power(const Canvas &c, Hero id, int x, int foot, int dir, int t, int tx, in
     }
 }
 
+// Sweep a tapered crescent behind the moving limb, leaving the pose legible.
+void arc(const Canvas &c, int x, int y, int dir, int radius, int phase, Color color) {
+    for (int j = -12; j <= 12; ++j) {
+        const int u = x + dir * (radius - j * j * radius / 200);
+        const int v = y + j * radius / 13 + phase;
+        if (v >= floorY) continue;
+        const int w = 5 - std::abs(j) / 3, h = 1 + radius / 13;
+        c.box(u - w, v, 2 * w, h, color);
+        c.box(u, v, 2, h, white);
+    }
+}
+
+void charge(const Canvas &c, Hero id, int x, int foot, int t, bool super) {
+    const auto &p = accents[id];
+    const int size = super ? 39 : 25;
+    for (int i = 0; i < (super ? 16 : 8); ++i) {
+        const int r = 9 + (i * 13 - t / 9) % size;
+        const float a = i * 2.4f + t / 320.f;
+        const int u = x + wave(r, a), v = foot - 26 + wave(r, a + tau / 4);
+        c.line(u, v, u + (u - x) / 5, v + (v - foot + 26) / 5, p.base, 2);
+        c.box(u - 1, v - 1, 2, 2, p.light);
+    }
+    for (int d : {-1, 1}) {
+        int u = x + d * 14, v = floorY;
+        for (int i = 0; i < (super ? 9 : 5); ++i) {
+            const int a = x + d * (18 + wave(9, i * 2.4f + t / 75.f) + (super ? 6 : 0));
+            const int b = v - 7;
+            c.line(u, v, a, b, p.base, 4);
+            c.line(u, v, a, b, p.light, 2);
+            u = a;
+            v = b;
+        }
+    }
+}
+
+void superStage(const Canvas &c, Hero id, int x, int dir, int t) {
+    const auto &p = accents[id];
+    // Pull streaks into the attacker, then reverse direction on release.
+    for (int i = 0; i < 27; ++i) {
+        const int y = 52 + i * 41 % 79;
+        const int offset = (i * 67 + (t < -220 ? -t : 2 * (t + 220))) % 205;
+        const int u = x + (t < -220 && i % 2 ? -dir : dir) * offset;
+        const Color color = i % 4 ? p.shadow : p.base;
+        c.box(u - 13, y, 15 + i % 17, 1 + i % 2, color);
+    }
+    if (t < -240 || t >= 320) return;
+    const int span = std::min(138, (t + 240) * 138 / 360);
+    if (id == Storm || id == Magneto) {
+        for (int d : {-1, 1}) {
+            int u = x + dir * 79 + d * 12;
+            for (int j = 0; j < 8; ++j) {
+                const int v = 50 + j * 10, a = u + wave(9, t / 38.f + j * 3);
+                c.line(u, v, a, v + 10, p.base, 5);
+                c.line(u, v, a, v + 10, white, 2);
+                u = a;
+            }
+        }
+    } else if (ranged(id, Motion::Special)) {
+        for (int j = -13; j <= 13; ++j) {
+            const int v = 101 + j;
+            const int w = std::abs(j) + wave(2, t / 40.f + j);
+            c.box(dir > 0 ? x : x - span, v, span, 1, w < 4 ? white : w < 9 ? p.light : p.base);
+        }
+    } else if (id == Hulk || id == Zangief) {
+        // A ground wave lifts individual slabs as it crosses the stage.
+        for (int j = 0; j < span; j += 11) {
+            const int u = x + dir * j;
+            const int age = t + 240 - j * 360 / 138;
+            const int h = roundToInt((22 + j % 19) * pulse(age - 95, 165));
+            if (!h) continue;
+            c.line(u, floorY, u + dir * 6, floorY - h, p.base, 7);
+            c.line(u, floorY, u + dir * 5, floorY - h * 2 / 3, p.light, 4);
+            c.box(u + dir * 6 - 4, floorY - h - 4, 9, 6, p.shadow);
+            c.box(u + dir * 6 - 4, floorY - h - 4, 9, 2, p.light);
+            c.box(u + dir * 8, floorY - h - 10, 3, 3, p.base);
+        }
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            const int age = t + 240 - i * 85;
+            if (age < 0 || age > 380) continue;
+            const int u = x + dir * (age / 3 - 25);
+            arc(c, u, 95, dir, 32, 7 - i * 7, i == 1 ? p.light : p.base);
+        }
+    }
+}
+
 // Each action is sampled relative to the impact. A delayed frame can skip a
 // pose without delaying the hit, life bar, tag or the next attack.
 const Frame &pose(Hero id, int time, const Hit &hit, bool attacks, bool ko) {
@@ -467,9 +558,13 @@ const Frame &pose(Hero id, int time, const Hit &hit, bool attacks, bool ko) {
     }
     if (attacks && t >= -205 && t < 205)
         return sample(hit.move, t < 0 ? 205 + t : 205 - t, 205);
-    if (!attacks && hit.blocked && std::abs(t) < 160)
+    if (!attacks && hit.defense == Dodge && std::abs(t) < 215)
+        return sample(Motion::Flight, 215 - std::abs(t), 440);
+    if (!attacks && hit.defense == Block && std::abs(t) < 160)
         return sample(Motion::Guard, 160 - std::abs(t), 120);
-    if (!attacks && !hit.blocked && t >= 0 && (ko || t < 200))
+    if (!attacks && hit.super && t >= 0 && t < recovery)
+        return sample(Motion::Hurt, t, 80);
+    if (!attacks && hit.defense == Open && t >= 0 && (ko || t < 200))
         return sample(Motion::Hurt, ko ? t : std::min(t, 200 - t), 110);
     const auto &idle = hero.moves[static_cast<int>(Motion::Idle)];
     const int cycle = (idle.count - 1) * 2;
@@ -483,8 +578,12 @@ void fighter(const Canvas &c, Hero id, int x, int dir, int time, const Hit &hit,
     const bool flying = attacks && hit.move == Motion::Flight;
     const float phase = std::clamp((t + 345) / 610.0f, 0.0f, 1.0f);
     const int lift = flying ? roundToInt(4 * jumpHeight(id) * phase * (1 - phase)) : 0;
+    const float evade = !attacks && hit.defense == Dodge ? pulse(t, 230) : 0;
+    x -= dir * roundToInt(19 * evade);
     const bool hover = id == Storm || id == Magneto;
-    int foot = floorY - rise - lift - (hover ? 2 + wave(2, time / 245.0f) : 0);
+    int foot = floorY - rise - lift - roundToInt(22 * evade) - (hover ? 2 + wave(2, time / 245.0f) : 0);
+    if (!attacks && hit.super && !ko && t >= 0)
+        foot -= roundToInt(19 * pulse(t - 195, 160));
     if (ko && !attacks) {
         if (t > 330) return;
         x -= dir * t * t / 1000;
@@ -503,11 +602,33 @@ void fighter(const Canvas &c, Hero id, int x, int dir, int time, const Hit &hit,
     }
     if (attacks && ko && t > 320) foot -= roundToInt(9 * pulse(t - 515, 195));
     c.oval(x, floorY + 1, 18 - lift / 4, 3, 0x08091A);
+    const auto &p = accents[id];
+    if (evade > 0.1f || (special && hit.super && t > -180 && t < 115)) {
+        const int offset = evade > 0 ? roundToInt(15 * evade) : -roundToInt(15 * pulse(t + 35, 155));
+        heroSprite(c, id, x + dir * offset, foot + roundToInt(9 * evade), dir, frame, 1, p.shadow);
+        heroSprite(c, id, x + dir * offset / 2, foot + roundToInt(5 * evade), dir, frame, 1, p.base);
+    }
+    if (special && t >= -windup && t < -110) charge(c, id, x, foot, t, hit.super);
+    if (attacks && !special && std::abs(t) < 125 && hit.move != Motion::Jab) {
+        const int r = hit.move == Motion::Sweep ? 13 : 20;
+        arc(c, x + dir * 8, impactHeight(id, hit.move), dir, r, -t / 12, p.base);
+    }
+    if (attacks && t > -85 && t < 195 && !hover) {
+        for (int j = 0; j < 5; ++j) {
+            const int age = (t + 85 + j * 43) % 280;
+            c.oval(x - dir * (13 + age / 12), floorY - age / 31, 4 - age / 75, 2, j % 2 ? p.light : p.shadow);
+        }
+    }
     heroSprite(c, id, x, foot, dir, frame);
     if (special) {
         const int center = hit.side == (dir < 0) ? hit.center : width - hit.center;
-        power(c, id, x, foot, dir, t, center + dir * 31, impactHeight(id, hit.move));
-    } else if (!attacks && hit.blocked && std::abs(t) < 160) {
+        const int y = impactHeight(id, hit.move);
+        power(c, id, x, foot, dir, t, center + dir * 31, y);
+        if (!ranged(id, hit.move) && t >= -125 && t < 170) {
+            const int end = x + dir * (std::min(48, frame.width - frame.pivot) + t / 17);
+            arc(c, end - dir * 14, y, dir, 15, t / 17, p.base);
+        }
+    } else if (!attacks && hit.defense == Block && std::abs(t) < 160) {
         for (int j = -15; j <= 15; ++j)
             c.box(x + dir * (20 - j * j / 32), foot - 30 + j, 2, 1, j % 2 ? mint : white);
     }
@@ -556,6 +677,51 @@ constexpr unsigned char tag[][7] = {
     {31,31,4,4,4,4,4}, {14,17,17,31,17,17,17}, {15,16,16,23,17,17,15}, {4,4,4,4,4,0,4}
 };
 
+constexpr unsigned char superText[][7] = {
+    {15,16,16,14,1,1,30}, {17,17,17,17,17,17,14}, {30,17,17,30,16,16,16},
+    {31,16,16,30,16,16,31}, {30,17,17,30,20,18,17}
+};
+constexpr unsigned char hits[][7] = {
+    {17,17,17,31,17,17,17}, {31,4,4,4,4,4,31}, {31,4,4,4,4,4,4}
+};
+
+template <int N>
+void lettering(const Canvas &c, const unsigned char (&text)[N][7], int x, int y, Color color) {
+    for (int i = 0; i < N; ++i) {
+        for (int row = 0; row < 7; ++row) {
+            for (int col = 0; col < 5; ++col) {
+                if (!(text[i][row] & (16 >> col))) continue;
+                const int u = x + i * 12 + col * 2 + (6 - row) / 2;
+                c.box(u + 1, y + 2 + row * 2, 2, 2, ink);
+                c.box(u, y + row * 2, 2, 2, row < 4 ? white : color);
+            }
+        }
+    }
+}
+
+constexpr int beat = 95;
+int combo(int t) {
+    return std::min(3, 1 + t / beat);
+}
+
+void superPanel(const Canvas &c, Hero id, int dir, int t) {
+    const auto &p = accents[id];
+    const int x = 90 - dir * roundToInt(150 * (pulse(t + windup, 180) - pulse(t - recovery, 110)));
+    for (int j = -11; j <= 11; ++j) {
+        const int u = x - j / 2;
+        c.box(u - 47, 148 + j, 95, 1, ink);
+        if (std::abs(j) <= 10) c.box(u - 45, 148 + j, 91, 1, std::abs(j) == 10 ? p.light : p.shadow);
+        if (j % 4 == 0) c.box(u - 41, 148 + j, 83, 1, p.base);
+    }
+    if (t < 0) {
+        portrait(c, id, x - dir * 32, 159, dir);
+        lettering(c, superText, x - 30 + dir * 13, 141, gold);
+    } else {
+        c.number(x - 25, 141, combo(t), 1, gold, 3);
+        lettering(c, hits, x - 10, 141, p.light);
+    }
+}
+
 // A small comic panel lives below the action, away from the faces and impacts.
 void teamPanel(const Canvas &c, int side, int round, int slot, int t, bool finish) {
     const int dir = side ? -1 : 1;
@@ -582,43 +748,41 @@ void teamPanel(const Canvas &c, int side, int round, int slot, int t, bool finis
     } else {
         const int x = center - dir * 26;
         portrait(c, member(side, round, slot), x, 159, dir);
-        const int text = center + dir * 14 - 22;
-        for (int i = 0; i < 4; ++i) {
-            for (int row = 0; row < 7; ++row) {
-                for (int col = 0; col < 5; ++col) {
-                    if (!(tag[i][row] & (16 >> col))) continue;
-                    const int u = text + i * 12 + col * 2 + (6 - row) / 2;
-                    c.box(u + 1, 143 + row * 2, 2, 2, ink);
-                    c.box(u, 141 + row * 2, 2, 2, row < 4 ? white : gold);
-                }
-            }
-        }
+        lettering(c, tag, center + dir * 14 - 22, 141, gold);
     }
 }
 
 void duel(const Canvas &c, int ms) {
     const int round = (ms / roundMs) % 4, time = ms % roundMs;
-    waterfront(c, time, round);
 
-    // Interpolate the spacing between successive contacts. A longer break gives
-    // both players time to retreat; two quick strikes form a close-range combo.
+    // Rebuild both meters from completed contacts. A full meter upgrades
+    // the next special, including its preparation before the first hit.
     constexpr int last = sizeof(sequence) / sizeof(*sequence) - 1;
     const int flip = round % 2;
     const Squads squads(time, flip);
-    int hp[] = {42, 42};
+    constexpr int full = 11;
+    int hp[] = {42, 42}, meter[] = {0, 0};
     int next = 0;
+    bool lastSuper = false;
     while (next <= last && time >= sequence[next].time) {
         const auto &hit = sequence[next];
-        const int defender = 1 - (hit.side ^ flip);
-        if (!hit.blocked) {
-            const int damage = hit.move == Motion::Special ? 6 : 2;
-            hp[defender] = next == last ? 0 : hp[defender] - damage;
+        const int side = hit.side ^ flip;
+        const bool special = hit.move == Motion::Special;
+        lastSuper = special && meter[side] == full;
+        meter[side] = lastSuper ? 0 : std::min(full, meter[side] + (hit.defense != Open ? 1 : special ? 4 : 2));
+        if (hit.defense == Open) {
+            // Resolve successive strikes even if a redraw skips an entire combo.
+            constexpr int comboDamage[] = {2, 4, 8};
+            const int damage = lastSuper ? comboDamage[next == last ? 2 : combo(time - hit.time) - 1]
+                             : special ? 6 : 2;
+            hp[1 - side] = std::max(0, hp[1 - side] - damage);
         }
         ++next;
     }
-    const bool ko = next > last;
+    const bool ko = !hp[0] || !hp[1];
     auto strike = [=](int index) {
         auto hit = sequence[index];
+        hit.super = index < next ? lastSuper : hit.move == Motion::Special && meter[hit.side ^ flip] == full;
         // Frame the two widest releases before mirroring the stage.
         if (hit.move == Motion::Special) {
             const Hero id = striker(hit, round);
@@ -626,7 +790,7 @@ void duel(const Canvas &c, int ms) {
             if (id == IronMan) hit.center = 96;
         }
         // Vary the combinations in the second pair of matches.
-        if (round >= 2 && !hit.blocked) {
+        if (round >= 2 && hit.defense == Open) {
             if (hit.move == Motion::Jab) hit.move = Motion::Sweep;
             else if (hit.move == Motion::Sweep) hit.move = Motion::Cross;
             else if (hit.move == Motion::Cross) hit.move = Motion::High;
@@ -635,6 +799,7 @@ void duel(const Canvas &c, int ms) {
     };
     const auto prev = strike(std::max(0, next - 1));
     const auto upcoming = strike(std::min(next, last));
+    // Leave room to retreat between contacts except during close combos.
     const int start = next == 0 ? 0 : prev.time;
     const int duration = ko ? 400 : upcoming.time - start;
     const float p = std::min((time - start) / static_cast<float>(duration), 1.0f);
@@ -652,7 +817,18 @@ void duel(const Canvas &c, int ms) {
     const int attacker = hit.side ^ flip;
     const int dir = attacker ? -1 : 1;
     const int finisher = time - sequence[last].time;
-    const int recoil = t > 0 ? roundToInt((hit.blocked ? 3 : 7) * pulse(t - 96, 100)) : 0;
+    const auto id = member(attacker, round, squads.active[attacker]);
+    const bool unleash = hit.super && t >= -windup && t < recovery;
+    if (unleash) {
+        const unsigned dim = roundToInt(155 * std::min(pulse(t + 220, 680) * 2, 1.f));
+        waterfront({c.pixels, c.light * (256 - dim) / 256}, time, round);
+        superStage(c, id, center - dir * (gap / 2), dir, t);
+    } else waterfront(c, time, round);
+    int recoil = 0;
+    if (t > 0 && hit.defense != Dodge) {
+        recoil = unleash ? roundToInt(14 * pulse(t - 195, 165))
+                         : roundToInt((hit.defense == Block ? 3 : 7) * pulse(t - 96, 100));
+    }
     for (int i : {1 - attacker, attacker}) {
         const int facing = i ? -1 : 1;
         const int x = center - facing * (gap / 2 + (i == attacker ? 0 : recoil));
@@ -663,17 +839,34 @@ void duel(const Canvas &c, int ms) {
         }
     }
     const int impactX = (flip ? width - hit.center : hit.center) + dir * (reach(hit, round) / 2 - 14);
-    const int impactY = impactHeight(member(attacker, round, squads.active[attacker]), hit.move);
-    if (finisher >= -480) {
+    const int impactY = impactHeight(id, hit.move);
+    if (unleash && !ko) {
+        superPanel(c, id, dir, t);
+    } else if (finisher >= -480) {
         teamPanel(c, attacker, round, 3, finisher, true);
     } else if (squads.relay) {
         const int side = squads.relay->side ^ flip;
         const int age = time - squads.relay->time;
         teamPanel(c, side, round, squads.active[side] + (age < -200), age, false);
     }
-    if (t >= 0 && t < 115) {
+    if (unleash && t >= 0) {
+        for (int i = 0; i < 3; ++i) {
+            const int age = t - i * beat;
+            if (age < 0 || age > 165 || (ko && i)) continue;
+            const int x = impactX + dir * 7 * i, y = impactY - i * 8;
+            sparks(c, x, y, age, accents[id].light);
+            for (int d : {-1, 1}) {
+                const int r = 5 + age / 11;
+                c.line(x - d * r, y - r, x + d * r, y + r, accents[id].base, 3);
+                c.line(x - d * r, y - r, x + d * r, y + r, white);
+            }
+        }
+    } else if (t >= 0 && t < 190 && hit.defense == Open) {
+        sparks(c, impactX, impactY, t, accents[id].light);
+    }
+    if (t >= 0 && t < 115 && hit.defense != Dodge) {
         const int r = 6 - t / 21;
-        const Color color = hit.blocked ? mint : gold;
+        const Color color = hit.defense == Block ? mint : gold;
         for (int j = -r; j <= r; ++j) {
             const int w = r - std::abs(j);
             c.box(impactX - w, impactY + j, 2 * w + 1, 1, color);
@@ -696,6 +889,13 @@ void duel(const Canvas &c, int ms) {
         c.box(left, 23, hp[i], 1, colors.light);
         for (int j = 1; j < 6; ++j) c.box(x + j * 7, 27, 1, 2, ink);
         const int facing = i ? -1 : 1;
+        const int start = i ? 101 : 24;
+        c.box(start - 2, 46, 59, 5, ink);
+        const Color glow = meter[i] == full ? (time / 150 % 2 ? white : gold) : mint;
+        for (int j = 0; j < full; ++j) {
+            const int u = start + (i ? j : full - j - 1) * 5;
+            c.box(u, 47, 4, 3, j < meter[i] ? glow : 0x403853);
+        }
         for (int j = 0; j < 4; ++j) {
             const auto id = member(i, round, j);
             const auto &p = accents[id];
@@ -771,11 +971,11 @@ void ocean(const Canvas &c, int ms) {
     }
 }
 
-void plane(const Canvas &c, int x, int y, bool hero, int bank, int ms, bool leader = false) {
+void plane(const Canvas &c, int x, int y, bool hero, int bank, int ms, bool leader, bool flash) {
     const int dir = hero ? -1 : 1;
     const int span = hero ? 21 : leader ? 22 : 12;
-    const Color hull = hero ? 0xE2F0FA : leader ? 0x975DE0 : 0xF45841;
-    const Color edge = hero ? 0x6683AC : leader ? 0x593B98 : 0xAA3041;
+    const Color hull = flash ? white : hero ? 0xE2F0FA : leader ? 0x975DE0 : 0xF45841;
+    const Color edge = flash ? gold : hero ? 0x6683AC : leader ? 0x593B98 : 0xAA3041;
     const Color trim = hero ? 0xF54A40 : gold;
     const int length = hero || leader ? 13 : 8;
     for (int side : {-1, 1}) {
@@ -806,96 +1006,388 @@ void plane(const Canvas &c, int x, int y, bool hero, int bank, int ms, bool lead
     c.box(x - 1, y - dir * (length - 2) - 2, 3, 5, trim);
 }
 
-struct Position { int x, y; };
-
-Position pilot(int ms) {
-    return {90 + wave(46, ms / 1150.0f) + wave(14, ms / 476.0f), 135 + wave(9, ms / 730.0f)};
-}
-
-Position squad(int i, int t, int waveIndex) {
-    const int side = (i + waveIndex) % 2 ? 1 : -1;
-    const float sweep = t / 770.0f;
-    return {90 + side * wave(i == 5 ? 41 : 67, sweep + waveIndex * 1.2f),
-            -20 + t / (i == 5 ? 38 : 20) + wave(8, t / 310.0f)};
-}
-
-void flight(const Canvas &c, int ms) {
-    ocean(c, ms);
-    const auto player = pilot(ms);
-    for (int i = 1; i < 17; ++i) {
-        auto prev = pilot(ms - 32 * i);
-        for (int side : {-1, 1}) c.box(prev.x + side * 11, prev.y + i * 2 + 5, 1, 2, i < 6 ? white : 0x68CADB);
+void explosion(const Canvas &c, int x, int y, int age, bool big) {
+    if (age >= 580) return;
+    const int radius = big ? 15 : 9;
+    for (int i = 0; i < (big ? 7 : 4); ++i) {
+        const int t = age - i * 36;
+        if (t < 0 || t >= 360) continue;
+        const int u = x + wave(i * 2, i * 2.4f);
+        const int v = y + wave(i * 2, i * 2.4f + 1.57f) - t / 28;
+        const int r = 2 + radius * (360 - t) / 360;
+        c.oval(u, v, r, r, t < 180 ? 0xD8362F : 0x3B405B);
+        c.oval(u, v - 1, r - 1, r - 1, t < 180 ? 0xFF982A : 0x7B7B92);
+        if (t < 150) c.oval(u, v, r / 2, r / 2, t < 80 ? white : gold);
     }
-    int score = 0;
-    for (int waveIndex = 0; waveIndex < 6; ++waveIndex) {
-        for (int i = 0; i < 6; ++i) {
-            const int entry = waveIndex * 10000 + i * 1240;
-            const int t = ms - entry;
-            const int hit = i == 5 ? 3120 : 1570 + (i % 3) * 145;
-            if (t >= hit) score += i == 5 ? 500 : 100;
-            if (t < 0 || t >= hit + 460) continue;
-            const auto target = squad(i, hit, waveIndex);
-            if (t >= hit) {
-                sparks(c, target.x, target.y, t - hit, gold);
-                continue;
+    sparks(c, x, y, age, big ? gold : 0xFF743A);
+    if (big && age < 370) {
+        const int r = 9 + age / 12;
+        for (int i = 0; i < 32; ++i) {
+            const float a = i * tau / 32;
+            const int u = x + wave(r, a), v = y + wave(r, a + tau / 4);
+            c.box(u - 1, v - 1, 3, 3, i % 2 ? gold : white);
+        }
+    }
+}
+
+// Mirror the swept wings around the central reactor. The engine lights
+// telegraph each volley from the same columns used by the simulation.
+void flagship(const Canvas &c, const ArcadeFlight::Round &r, int ms) {
+    using namespace ArcadeFlight;
+    const auto &b = r.boss;
+    const int age = ms - b.destroyedAt, hit = ms - b.hitAt;
+    const bool critical = b.hp <= bossHp / 2;
+    const int cycle = bossCycle(ms);
+    const bool pods = cycle >= 960 || (cycle >= -220 && cycle <= 240);
+    const bool core = critical && cycle >= 360 && cycle <= 800;
+    const int x = b.pos.x, y = b.pos.y + (b.hp ? 0 : age / 45);
+    constexpr Color steel = 0x4C527E, rim = 0x9CABD9, scarlet = 0xE42D42;
+    const Color plate = critical ? 0xAB233C : 0x47377F;
+    const Color trim = critical ? 0xFF743A : 0xC895FF;
+    if (b.hp || age < 640) {
+        for (int d : {-1, 1}) {
+            const int u = x + d * podOffset;
+            const int drop = b.hp ? 0 : age * age / 13500;
+            for (int i = 8; i <= 49; ++i) {
+                const int a = x + d * i, v = y - i / 3 + drop;
+                const int h = 12 - i / 7;
+                c.box(a, v - h, 1, 2 * h + 2, ink);
+                c.box(a, v - h + 2, 1, 2 * h - 2, steel);
+                c.box(a, v - h + 2, 1, 2, rim);
+                c.box(a, v - h + 5, 1, h - 3, plate);
+                c.box(a, v + h - 3, 1, 3, i > 40 ? scarlet : trim);
+                if (i == 39 || i == 42) c.box(a, v - h + 2, 1, 2 * h - 2, gold);
             }
-            const auto p = squad(i, t, waveIndex);
-            const int bank = (squad(i, t + 60, waveIndex).x - p.x) / 4;
-            plane(c, p.x, p.y, false, bank, ms, i == 5);
-            // Pulses travel from the actual earlier positions to the rendezvous point.
-            for (int j = 0; j < 3; ++j) {
-                const int start = hit - 415 - 130 * j;
-                if (t < start || t > start + 415) continue;
-                const auto from = pilot(entry + start);
-                const auto to = squad(i, start + 415, waveIndex);
-                for (int side : {-1, 1}) {
-                    int x = from.x + side * 8;
-                    int y = from.y - 9;
-                    x += (to.x - x) * (t - start) / 415;
-                    y += (to.y - y) * (t - start) / 415;
-                    c.oval(x, y, 2, 3, 0x1077CB);
-                    c.box(x - 1, y - 2, 2, 4, white);
-                }
-            }
-            if (t > 780) {
-                const auto origin = squad(i, 780, waveIndex);
-                const int age = t - 780;
-                for (int side : {-1, 1}) {
-                    const int x = origin.x + side * age / 45;
-                    const int y = origin.y + age / 8;
-                    c.oval(x, y, 3, 3, 0xE3354D);
-                    c.oval(x, y, 1, 1, gold);
+            const int v = y + drop;
+            c.line(x + d * 14, v - 4, x + d * 19, v - 22, ink, 7);
+            c.line(x + d * 14, v - 4, x + d * 19, v - 22, scarlet, 4);
+            c.box(u - 6, v - 18, 13, 33, ink);
+            c.box(u - 4, v - 16, 9, 28, steel);
+            c.box(u - 4, v - 15, 2, 25, rim);
+            c.box(u - 4, v - 14, 9, 4, scarlet);
+            for (int j = 0; j < 3; ++j) c.box(u - 3, v - 8 + j * 3, 7, 2, ink);
+            c.oval(u, v + 6, 8, 8, ink);
+            c.oval(u, v + 6, 6, 6, pods ? gold : trim);
+            c.oval(u, v + 6, 4, 4, pods ? scarlet : ink);
+            c.box(u - 2, v + 4, 5, 5, pods ? white : 0xFF5433);
+            c.box(u - 3, v + 13, 7, 3, pods ? gold : steel);
+            if (critical) {
+                for (int j = 0; j < 5; ++j) {
+                    const int t = (ms / 18 + j * 5) % 25, rad = 2 + t / 7;
+                    c.oval(u + d * (t / 4), v - 17 - t, rad, rad, t < 8 ? gold : t < 13 ? scarlet : 0x34304B);
                 }
             }
         }
+        c.oval(x, y, 15, 22, ink);
+        c.oval(x, y, 13, 20, steel);
+        c.oval(x, y - 2, 10, 17, plate);
+        for (int d : {-1, 1}) {
+            c.line(x + d * 13, y - 13, x + d * 8, y - 18, rim, 3);
+            c.line(x + d * 13, y + 6, x + d * 9, y + 17, trim, 3);
+            c.line(x + d * 11, y - 8, x, y - 3, ink, 6);
+            c.line(x + d * 9, y - 8, x + d * 2, y - 5, gold, 2);
+        }
+        c.oval(x, y + 9, 9, 10, ink);
+        c.oval(x, y + 9, 7, 8, core ? white : scarlet);
+        c.oval(x, y + 9, 5, 6, core ? gold : 0x751C4B);
+        c.oval(x, y + 9, 3, 3 + wave(1, ms / 85.f), core ? white : gold);
+        if (b.hp && hit < 140) {
+            const int a = x + r.bossImpact.x, v = y + r.bossImpact.y;
+            c.oval(a, v, 5, 5, gold);
+            c.box(a - 7, v - 1, 15, 2, white);
+            c.box(a - 1, v - 6, 2, 13, white);
+        }
     }
-    plane(c, player.x, player.y, true, (pilot(ms + 100).x - player.x) / 4, ms);
-    c.box(62, 12, 56, 12, ink);
-    for (int i = 0; i < 3; ++i) {
-        c.box(68 + 7 * i, 16, 5, 2, gold);
-        c.box(70 + 7 * i, 15, 1, 5, gold);
+    if (!b.hp) {
+        for (int d : {-1, 1}) {
+            const int t = age - (d < 0 ? 0 : 210);
+            if (t >= 0) explosion(c, x + d * podOffset, y, t, false);
+        }
+        if (age >= 490) explosion(c, x, y, age - 490, true);
+        if (age >= 890) {
+            c.box(67, 75, 46, 16, ink);
+            c.box(71, 82, 7, 2, gold);
+            c.box(74, 79, 2, 8, gold);
+            c.number(80, 78, bossPoints, 4, white, 2);
+        }
     }
-    c.number(92, 15, score, 5, white);
 }
 
-// Floating gardens. The fox runs to the edge of each island, jumps, then lands
-// on the next one. Use the same path for the coins and their pickup flashes.
+void bossGauge(const Canvas &c, int ms, int hp) {
+    using namespace ArcadeFlight;
+    if (!hp) return;
+    const bool alert = ms - bossStartMs < 1020;
+    const int x = alert ? 67 : 39, y = alert ? 80 : 29;
+    const Color color = hp > bossHp / 2 ? gold : 0xFF4739;
+    if (alert) {
+        c.box(25, y - 6, 130, 26, ink);
+        for (int d : {-1, 1}) {
+            for (int i = 0; i < 3; ++i) {
+                const int u = 90 + d * (34 + i * 10 + 7 - ms / 50 % 8);
+                c.line(u, y, u - d * 5, y + 7, color, 3);
+                c.line(u, y + 14, u - d * 5, y + 7, color, 3);
+            }
+        }
+    } else {
+        c.box(36, y - 2, 108, 11, ink);
+        c.box(65, y, 76, 7, 0x662B4B);
+        const int length = (76 * hp + bossHp - 1) / bossHp;
+        c.box(65, y, length, 7, color);
+        c.box(65, y, length, 2, white);
+        for (int i = 1; i < 10; ++i) c.box(65 + i * 76 / 10, y + 4, 1, 3, ink);
+    }
+    constexpr unsigned char letters[][7] = {
+        {30,17,17,30,17,17,30}, {14,17,17,17,17,17,14}, {15,16,16,14,1,1,30}
+    };
+    const int s = alert ? 2 : 1;
+    for (int i = 0; i < 4; ++i)
+        for (int row = 0; row < 7; ++row)
+            for (int col = 0; col < 5; ++col)
+                if (letters[std::min(i, 2)][row] & (16 >> col))
+                    c.box(x + s * (6 * i + col), y + s * row, s, s, row < 3 ? white : color);
+}
+
+void aircraft(const Canvas &c, const ArcadeFlight::Plane &p, int ms, bool hero) {
+    const auto [x, y] = p.pos;
+    const int age = ms - p.destroyedAt, hit = ms - p.hitAt;
+    if (!p.hp) {
+        explosion(c, x, y, age, p.blast || hero);
+        return;
+    }
+    const int aft = hero ? 1 : -1;
+    const bool damaged = hero ? p.hp <= 3 : p.hp <= (p.heavy ? 11 : 2);
+    if (hero || damaged) {
+        for (int d : {-1, 1}) {
+            for (int i = 6; i >= 0; --i) {
+                const int t = (ms / 16 + 4 * i) % 28;
+                const int u = x + d * (p.heavy ? 10 : 6) - p.bank * t / 4;
+                const int v = y + aft * (6 + t);
+                if (damaged && (d == -1 || p.hp == 1)) {
+                    const int r = 1 + t / 6;
+                    c.oval(u + wave(2, t / 4.f), v, r, r, t < 6 ? gold : t < 11 ? 0xFF6531 :
+                           t < 20 ? 0x3A344E : 0x79778C);
+                } else if (hero) c.box(u, v, 1, 3, t < 12 ? white : 0x6CBACE);
+            }
+        }
+    }
+    plane(c, x, y, hero, p.bank, ms, p.heavy, hit < 100);
+    if (hit < 270) sparks(c, x - 5, y - 4 * aft, hit, 0xFF642D);
+    if (!hero && hit < 760) {
+        const int w = p.heavy ? 18 : 12;
+        c.box(x - w / 2 - 1, y - 16, w + 2, 4, ink);
+        c.box(x - w / 2, y - 15, p.heavy ? p.hp : p.hp * 3, 2, damaged ? 0xFF6036 : gold);
+    }
+}
+
+void flight(const Canvas &c, int ms) {
+    using namespace ArcadeFlight;
+    const auto &r = advance(ms);
+    if (ms >= bossStartMs) {
+        const int dim = r.boss.hp ? std::min(72, (ms - bossStartMs) / 10)
+                                  : std::clamp(100 - (ms - r.boss.destroyedAt) / 12, 0, 72);
+        ocean({c.pixels, c.light * (256 - dim) / 256}, ms);
+        flagship(c, r, ms);
+    } else {
+        ocean(c, ms);
+        for (const auto &e : r.enemies) aircraft(c, e, ms, false);
+    }
+    for (const auto &s : r.shots) {
+        if (!s.damage) continue;
+        const auto [x, y] = s.pos;
+        if (s.hostile) {
+            c.oval(x, y, 3, 4, 0x94113F);
+            c.oval(x, y, 2, 3, 0xFF431E);
+            c.box(x - 1, y, 2, 2, gold);
+        } else {
+            const bool hot = s.damage > 1;
+            c.box(x - 2, y - 3, 5, hot ? 12 : 8, hot ? 0xCF4727 : 0x155ED5);
+            c.box(x - 1, y - 4, 3, hot ? 11 : 8, hot ? gold : mint);
+            c.box(x, y - 4, 1, 6, white);
+        }
+    }
+    if (r.falling) {
+        const auto [x, y] = r.bonus;
+        for (int d : {-1, 1}) {
+            c.line(x + 6 * d, y, x + 12 * d, y - 3 + wave(2, ms / 77.f), white, 3);
+            c.box(x + 8 * d - 2, y + 2, 4, 2, gold);
+        }
+        c.oval(x, y, 9, 9, ink);
+        c.oval(x, y, 8, 8, ms / 125 % 2 ? white : gold);
+        c.oval(x, y, 6, 6, 0xDC4127);
+        c.box(x - 3, y - 4, 2, 9, white);
+        for (int h : {-4, 0}) c.box(x - 1, y + h, 4, 2, white);
+        c.box(x + 2, y - 3, 2, 4, white);
+    }
+    const auto [x, y] = r.player.pos;
+    if (r.poweredUntil > ms && r.player.hp) {
+        for (int d : {-1, 1}) {
+            c.line(x + 10 * d, y + 6, x + 11 * d, y + 14 + (ms / 45) % 6, gold, 3);
+            c.line(x + 10 * d, y + 6, x + 11 * d, y + 12, white);
+        }
+    }
+    aircraft(c, r.player, ms, true);
+    sparks(c, x, y, ms - r.pickupAt, mint);
+    c.box(56, 12, 68, 15, ink);
+    const Color health = ms - r.player.hitAt < 260 ? white : r.player.hp <= 2 ? 0xFF5238 : mint;
+    for (int i = 0; i < armor; ++i) {
+        c.box(61 + 6 * i, 16, 5, 6, i >= r.player.hp ? 0x633352 : health);
+    }
+    c.number(97, 16, r.score, 5, white);
+    if (r.poweredUntil > ms) c.box(59, 24, 62 * (r.poweredUntil - ms) / boostMs, 2, gold);
+    if (ms >= bossStartMs) bossGauge(c, ms, r.boss.hp);
+}
+
+namespace Summit {
+enum World { Gardens, Canyon, Temple, Cavern, Glacier, Castle };
+constexpr int crossing = 2000, stage = crossing * 5, runner = 68;
+static_assert(stage * 6 == Avatar::arcadeDurationMs);
+
 int islandY(int index) {
-    constexpr int levels[] = {124, 112, 98, 119, 133, 111, 92, 109};
-    return levels[(index + 8) % 8];
+    constexpr int levels[] = {124, 112, 98, 119, 133, 111, 92, 109, 124, 102, 117, 91, 112, 130, 101};
+    return levels[(index + 15) % 15];
+}
+
+enum Foe { Bat, Crab, Spikes };
+Foe enemy(int i) {
+    constexpr Foe order[] = {Bat, Crab, Spikes, Bat, Crab, Bat, Spikes};
+    return order[(i + 7) % 7];
+}
+
+int contactTime(int i) {
+    return enemy(i) == Crab ? 1530 : 1000;
+}
+
+int jump(int a, int b, int height, int dt, int duration) {
+    const float p = std::clamp(dt / static_cast<float>(duration), 0.f, 1.f);
+    return roundToInt(a * (1 - p) + b * p - 4 * height * p * (1 - p));
 }
 
 int foxY(int island, int t) {
-    const float p = std::clamp((t - 400) / 1200.0f, 0.0f, 1.0f);
-    return roundToInt(islandY(island) * (1 - p) + islandY(island + 1) * p - 156 * p * (1 - p));
+    const int from = islandY(island), to = islandY(island + 1);
+    if (enemy(island) == Bat) {
+        const int contact = (from + to) / 2 - 22;
+        return t < 1000 ? jump(from, contact, 24, t - 400, 600) : jump(contact, to, 31, t - 1000, 670);
+    }
+    return jump(from, to, enemy(island) == Spikes ? 48 : 34, t - 400, 1200);
 }
 
-void fox(const Canvas &c, int x, int y, int ms, bool airborne) {
+void crystal(const Canvas &c, int x, int y, int h, Color base, Color light) {
+    for (int j = -4; j <= 4; ++j)
+        c.box(x + j, y - h + std::abs(j) * 2, 1, h - std::abs(j) * 2, j < 0 ? base : light);
+    c.box(x + 1, y - h + 4, 1, h / 3, white);
+}
+
+void landscape(const Canvas &c, int world, int ms) {
+    constexpr Color skies[][6] = {
+        {0x214C9D, 0x56C8EE, 0xC4F9EE, 0x579DC8, 0x336796, 0x153869},
+        {0xA32A62, 0xFF804D, 0xFFDF71, 0xDF6036, 0x9E3142, 0x521F44},
+        {0x433082, 0xEC6287, 0xFFD19A, 0xA14979, 0x552D67, 0x281D4A},
+        {0x070B26, 0x233272, 0x457CDF, 0x1B2161, 0x18153A, 0x0B0B28},
+        {0x0F2051, 0x126B92, 0x85F8E3, 0x4C8DC1, 0x284078, 0x102349},
+        {0x32265C, 0x996CD5, 0xFFD695, 0x965799, 0x512E66, 0x231D45}
+    };
+    const auto &sky = skies[world];
+    for (int i = 0; i < 32; ++i)
+        c.box(0, i * 4, width, 4, mix(sky[i / 16], sky[i / 16 + 1], i % 16 * 16));
+    c.box(0, 128, width, 52, sky[2]);
+    const int sun = 138 - ms % stage / 370;
+    if (world == Glacier) {
+        for (int x = 0; x < width; x += 2) {
+            const int y = 37 + wave(10, (x + ms / 70) / 22.f) + wave(4, x / 11.f);
+            for (int j = 0; j < 5; ++j)
+                c.box(x, y - 10 + j * 5, 2, 5, mix(sky[1], mint, 40 + j * 37));
+        }
+    }
+    if (world != Cavern) {
+        const int r = world == Canyon ? 23 : 15;
+        c.oval(sun, 55, r + 3, r + 3, mix(sky[1], sky[2], 145));
+        c.oval(sun, 55, r, r, world == Gardens ? 0xFFE585 : white);
+        if (world == Temple) c.oval(sun - 5, 51, 14, 14, sky[1]);
+    }
+    for (int i = 0; i < 24; ++i) {
+        const int x = (510 + i * 53 - ms / 240) % 208 - 14;
+        const int y = 17 + (i * 37) % 60;
+        if (world >= Temple) {
+            c.box(x, y, 1, 1, white);
+            if ((ms / 260 + i) % 8 == 0) c.box(x - 1, y, 3, 1, mint);
+        } else if (i % 4 == 0) {
+            c.oval(x, y, 16, 3, sky[2]);
+            c.oval(x + 2, y - 3, 8, 5, sky[2]);
+        }
+    }
+    for (int layer = 0; layer < 3; ++layer) {
+        const int scroll = world == Temple || world == Castle ? 0 : ms / (170 - layer * 55);
+        const int base = 93 + 26 * layer;
+        const Color shade = sky[3 + layer];
+        // Fill the solid part of each hill in one pass. Only the ridge
+        // needs narrow vertical strips. These are the maximum offsets below.
+        constexpr int depth[] = {27, 46, 27, 14, 18, 27};
+        const int bottom = std::min(width, base + depth[world]);
+        c.box(0, bottom, width, width - bottom, shade);
+        for (int x = 0; x < width; x += 2) {
+            const int pos = x + scroll + layer * 22;
+            const int slope = std::abs(pos % 74 - 37);
+            int y = base + slope / 2;
+            if (world == Canyon) {
+                y = base - 16 + (pos / 74 % 3) * 11 + std::clamp(slope - 12, 0, 10) * 4;
+            } else if (world == Cavern) {
+                y = base + 14 - std::abs(pos % 26 - 13) * 2;
+                c.box(x, 0, 2, 18 + layer * 5 + std::abs(pos % 38 - 19), shade);
+            } else if (world == Glacier) y = base - 19 + slope;
+            else y += wave(9, pos / 24.f + layer);
+            c.box(x, y, 2, bottom - y, shade);
+            if (world == Canyon) {
+                c.box(x, y, 2, 3, layer ? sky[3] : sky[2]);
+                c.box(x, base + 21, 2, 2, mix(shade, sky[2], 65));
+            }
+            if ((world == Gardens || world == Glacier) && !layer && slope < 16)
+                c.box(x, y, 2, 16 - slope + pos % 4, sky[2]);
+        }
+        for (int i = 0; i < 5; ++i) {
+            const int x = (1480 + i * 58 + layer * 33 - scroll) % 290 - 55;
+            const int y = base + i % 3 * 9 + (world == Temple ? ms % stage / 240 : 0);
+            if (world == Gardens) {
+                c.box(x - 2, y, 4, 35, shade);
+                for (int j : {-1, 0, 1}) c.oval(x + j * 7, y + std::abs(j) * 6, 9, 11, shade);
+            } else if (world == Cavern) {
+                crystal(c, x, y + 13, 19 + 6 * (i % 3), 0x583AC4, 0x9D6BFC);
+                crystal(c, x - 7, y + 14, 14, 0x17659B, 0x21CFCF);
+                c.box(x, 26, 2, 11 + i * 3, 0x22589C);
+            } else if (world == Glacier && layer) {
+                for (int j = 0; j < 6; ++j)
+                    c.line(x - 2 * j, y + 7 * j - 19, x + 2 * j, y + 7 * j - 19, shade, 8);
+            } else if (world == Temple || world == Castle) {
+                const int top = y - 28 + (i % 2) * 14;
+                c.box(x - 9, top + 7, 19, 52, shade);
+                if (world == Temple) {
+                    for (int j = 0; j < 3; ++j) {
+                        const int v = top + j * 11, w = 12 + j * 2;
+                        for (int u = -w; u <= w; ++u)
+                            c.box(x + u, v + std::abs(u) / 2, 1, 4, shade);
+                    }
+                } else {
+                    for (int j = 0; j <= 13; ++j) c.box(x - j, top - 4 + j, j * 2 + 1, 1, shade);
+                    c.box(x, top - 14, 1, 12, shade);
+                    c.box(x + 1, top - 13, 8, 4, 0xFA6475);
+                    c.box(x + 8, top + 31, 24, 20, shade);
+                    for (int k = 0; k < 4; ++k) c.box(x + 8 + k * 6, top + 27, 4, 5, shade);
+                }
+                for (int j : {-4, 0, 4}) c.box(x + j, top + 11, 2, 4, gold);
+            }
+        }
+    }
+    if (world == Glacier) {
+        for (int i = 0; i < 50; ++i)
+            c.box((i * 67 + ms / 64) % width, (i * 29 + ms / 26) % width, 2, 2, white);
+    }
+}
+
+void fox(const Canvas &c, int x, int y, int ms, bool airborne, int dir = 1) {
     constexpr Color fur[] = {ink, 0xA72D39, 0xF35D29, 0xFF9B38, 0xFFD26C,
                              white, 0x875073, 0x037483, 0x12D2C1, mint};
     const int stride = airborne ? 3 : wave(3, ms / 55.0f);
     y += airborne ? 0 : std::abs(stride) / 2;
-    sprite(c, x - 20, y - 14 + wave(2, ms / 138.0f), 1,
+    sprite(c, x - dir * 20, y - 14 + wave(2, ms / 138.0f), dir,
            "..00000\n.05555500\n05555544400\n055543333330\n.0543332233300\n"
            ".02332222222220\n..0222221112220\n...01211111110\n....000000000", fur);
     for (int d : {-1, 1}) {
@@ -903,117 +1395,600 @@ void fox(const Canvas &c, int x, int y, int ms, bool airborne) {
         c.line(x, y - 6, foot, y - 2, ink, 4);
         c.box(foot - 1, y - 3 - (d * stride < 0 ? 1 : 0), 4, 2, fur[1]);
     }
-    sprite(c, x - 5, y - 11, 1, ".00000000\n0222244440\n0122255550\n0122255550\n.01225550\n.00111100", fur);
+    sprite(c, x - dir * 5, y - 11, dir, ".00000000\n0222244440\n0122255550\n0122255550\n.01225550\n.00111100", fur);
     for (int k = 0; k < 15; ++k)
-        c.box(x - k - 2, y - 13 + wave(2, ms / 86.0f - k * 0.38f), 2, 3, k <= 10 ? fur[8] : fur[9]);
-    sprite(c, x - 8, y - 26, 1,
+        c.box(x - dir * (k + 2), y - 13 + wave(2, ms / 86.0f - k * 0.38f), 2, 3, k <= 10 ? fur[8] : fur[9]);
+    sprite(c, x - dir * 8, y - 26, dir,
            "..00..........00\n..0300......0030\n..03430000003330\n..03123333332130\n"
            "..02223444433220\n..02333333333330\n.023333333330030\n.022333333330500\n"
            "02223333443300050\n.01222555555555000\n05555555555555550\n.065555555555550\n"
            "..0066555555500\n....077888880\n....00899980", fur);
-    c.line(x - 2, y - 9, x - 4 - stride, y - (airborne ? 12 : 6), ink, 4);
-    c.box(x - 5 - stride, y - (airborne ? 13 : 7), 3, 3, white);
+    c.line(x - dir * 2, y - 9, x - dir * (4 + stride), y - (airborne ? 12 : 6), ink, 4);
+    c.box(x - 1 - dir * (4 + stride), y - (airborne ? 13 : 7), 3, 3, white);
+}
+
+void grassIsland(const Canvas &c, int i, int x, int y, int ms) {
+    if (i % 2 == 1) {
+        c.box(x - 9, y + 14, 10, 70, 0x397AC4);
+        c.box(x - 6, y + 14, 5, 70, 0x52C6EE);
+        for (int k = 0; k < 5; ++k)
+            c.box(x - 8 + k * 2, y + 16 + (ms / 13 + k * 11) % 54, 1, 8, mint);
+    }
+    for (int j = 0; j < 9; ++j) {
+        const int u = x - 22 + j * 5, length = (i + 8 + j * 7) % 11;
+        const int h = 16 + length - 3 * std::abs(4 - j);
+        c.box(u, y + 3, 5, h + 2, ink);
+        c.box(u + 1, y + 3, 4, h, 0x67417A);
+        c.box(u + 1, y + 4, 2, h / 2, 0xBE6791);
+    }
+    c.box(x - 24, y, 49, 5, ink);
+    c.box(x - 23, y, 47, 3, 0x40CB75);
+    c.box(x - 21, y, 43, 1, 0xDAFD76);
+    for (int d : {-1, 1}) {
+        const int u = x + d * 19;
+        c.line(u, y, u + d, y - 6, 0x208666, 2);
+        c.oval(u + d, y - 7, 3, 3, i % 2 ? 0xFF6593 : white);
+        c.box(u + d - 1, y - 8, 3, 3, gold);
+    }
+}
+
+void creature(const Canvas &c, Foe kind, int u, int v, int ms) {
+    const Color body = kind == Bat ? 0x933ACF : kind == Crab ? 0xF03B4B : 0x394467;
+    const int flap = wave(5, ms / 74.f);
+    for (int d : {-1, 1}) {
+        if (kind == Bat) {
+            for (int j = 0; j < 9; ++j) {
+                const int b = v - 4 + flap * j / 6;
+                c.box(u + d * (6 + j), b, 1, 9 - j / 2, ink);
+                c.box(u + d * (6 + j), b + 1, 1, 6 - j / 2, 0xE668C9);
+            }
+        } else if (kind == Crab) {
+            c.line(u + d * 5, v, u + d * 11, v - 4 + flap / 2, ink, 3);
+            c.oval(u + d * 11, v - 5 + flap / 2, 4, 4, ink);
+            c.oval(u + d * 11, v - 6 + flap / 2, 3, 3, body);
+            c.box(u + d * 11, v - 9 + flap / 2, 1, 3, ink);
+            c.line(u + d * 5, v + 3, u + d * 9, v + 6 + d * flap / 3, ink, 3);
+        } else {
+            for (int j = 0; j < 4; ++j) {
+                const float angle = (j + 2 * d) * tau / 8 + ms / 300.f;
+                const int a = u + wave(15, angle), b = v + wave(15, angle + tau / 4);
+                c.line(u, v, a, b, ink, 4);
+                c.line(u, v, a, b, white, 2);
+            }
+        }
+    }
+    c.oval(u, v, 9, 8, ink);
+    c.oval(u, v - 1, 8, 6, body);
+    for (int d : {-1, 1}) {
+        c.box(u + d * 3 - 2, v - 3, 4, 4, gold);
+        c.box(u + d * 3 - 2, v - 2, 2, 3, ink);
+        c.line(u + d * 6, v - 5, u, v - 2, ink, 2);
+        c.box(u + d * 3, v + 3, 2, 2, white);
+    }
+}
+
+void monster(const Canvas &c, int i, int x, int ms) {
+    const Foe kind = enemy(i);
+    const int dt = ms - i * crossing - contactTime(i);
+    if (kind != Spikes && dt >= 460) return;
+    const int y = kind == Crab ? islandY(i + 1) - 8 : (islandY(i) + islandY(i + 1)) / 2 - 14;
+    int u = x + (kind == Crab ? 79 : 36);
+    int v = y;
+    if (kind != Spikes && dt >= 0) {
+        if (kind == Bat) v += dt * dt / 2400;
+        else {
+            u += dt / 7;
+            v += dt * (dt - 410) / 1600;
+        }
+        sparks(c, runner + (kind == Crab ? 22 : 0), y - 6, dt, gold);
+        if (dt > 120) {
+            c.number(runner + 8, y - 18 - dt / 20, 100, 3, ink);
+            c.number(runner + 7, y - 19 - dt / 20, 100, 3, gold);
+        }
+    } else if (kind == Crab) u -= wave(4, dt / 150.f);
+    else if (kind == Spikes) v += 38 - roundToInt(38 * pulse(dt, 800));
+    else v += wave(6, dt / 175.f);
+    creature(c, kind, u, v, ms);
+}
+
+void coin(const Canvas &c, int u, int v, int age, int phase) {
+    if (age < 0) {
+        const int r = 1 + std::abs(wave(3, phase / 150.f));
+        c.oval(u, v, r + 1, 6, 0x8B4625);
+        c.oval(u, v - 1, r, 5, gold);
+        c.box(u - r / 2, v - 4, 2, 5, white);
+    } else if (age < 350) {
+        for (int d : {-1, 1}) {
+            c.box(u + d * (4 + age / 45), v - age / 20, 2, 3, white);
+            c.box(u + d * (7 + age / 48), v + 3 - age / 24, 2, 2, gold);
+        }
+    }
+}
+
+void gardens(const Canvas &c, int ms) {
+    const int island = ms / crossing, t = ms % crossing;
+    for (int i = island - 1; i <= island + 2; ++i) {
+        const int x = runner + 72 * (i - island) - t * 72 / crossing;
+        if (x > -26 && x < 206) grassIsland(c, i, x, islandY(i), ms);
+        if (i >= stage / crossing) continue;
+        if (i >= 0 && x > -53 && x < 160) monster(c, i, x, ms);
+        if (i < island || i > island + 1) continue;
+        for (int k = 0; k < 3; ++k) {
+            const int pickup = 600 + 400 * k, u = x + 72 * pickup / crossing, v = foxY(i, pickup) - 13;
+            const int age = ms - (i * crossing + pickup);
+            coin(c, u, v, age, ms + k * 150);
+        }
+    }
+    const int land = enemy(island) == Bat ? 1670 : 1600;
+    const int y = foxY(island, t);
+    const int dash = enemy(island) == Crab ? roundToInt(9 * pulse(t - contactTime(island), 185)) : 0;
+    if (dash) {
+        for (int j = 0; j < 5; ++j) {
+            const int u = runner + dash - 15 - (j * 7 + ms / 15) % 17;
+            c.box(u, y - 21 + j * 4, dash + j, 2, j % 2 ? white : mint);
+        }
+    }
+    const int dust = t - land;
+    if (dust >= 0 && dust < 300) {
+        for (int j : {-1, 1}) c.oval(runner + j * (6 + dust / 22), y - dust / 45, 5 - dust / 75, 2, white);
+    }
+    fox(c, runner + dash, y, ms, t >= 400 && t < land);
+}
+
+// Track positions use the time (ms) at which the fox reaches them. The same
+// path drives the terrain, the ride and the coins, including after a skipped frame.
+struct Leap { int off, land, height; };
+constexpr Leap rails[] = {{1070, 2260, 35}, {3330, 4280, 32}, {4980, 6500, 48}, {7680, 8870, 38}};
+constexpr Leap slopes[] = {{720, 2040, 46}, {2610, 3470, 33}, {4630, 6310, 57},
+                           {6930, 7760, 32}, {8140, 9440, 46}};
+
+int ground(bool snow, int t) {
+    if (snow) return 143 - std::abs((t + 2350) % 2300 - 1150) / 34;
+    return 106 + std::abs((t + 3200) % 3200 - 1600) / 53
+         + std::abs((t + 1360) % 1360 - 680) / 74;
+}
+
+struct Ride { int y, tilt; bool flying; };
+Ride ride(bool snow, int t) {
+    const auto *jumps = snow ? slopes : rails;
+    const int count = snow ? std::size(slopes) : std::size(rails);
+    for (int i = 0; i < count; ++i) {
+        const auto j = jumps[i];
+        if (t < j.off || t >= j.land) continue;
+        const int duration = j.land - j.off, dt = t - j.off;
+        return {jump(ground(snow, j.off), ground(snow, j.land), j.height, dt, duration),
+                (2 * dt - duration) * 7 / duration, true};
+    }
+    return {ground(snow, t), (ground(snow, t + 120) - ground(snow, t - 120)) / 2, false};
+}
+
+void track(const Canvas &c, int t, bool snow) {
+    const int speed = snow ? 7 : 10; // milliseconds per pixel
+    if (!snow) {
+        for (int i = 0; i < 13; ++i) {
+            const int x = runner + i * 87 - t / speed;
+            if (x < -14 || x > 194) continue;
+            const int y = 138 + i % 3 * 8;
+            c.box(x - 15, y, 31, 45, 0x762447);
+            c.box(x - 15, y, 31, 4, 0xFA9736);
+            c.box(x - 2, y - 22, 6, 22, 0x22624D);
+            c.box(x, y - 21, 2, 20, 0x96DF62);
+            for (int d : {-1, 1}) {
+                c.box(x + d * 6 - 1, y - 16 + d * 3, 4, 8, 0x22624D);
+                c.line(x, y - 9 + d * 3, x + d * 6, y - 9 + d * 3, 0x22624D, 3);
+            }
+            c.box(x, y - 24, 3, 3, 0xF82563);
+        }
+    }
+    for (int x = -(t / speed % 2); x < width; x += 2) {
+        const int at = t / speed + x - runner, y = ground(snow, at * speed);
+        if (snow) {
+            c.box(x, y, 2, 80, 0x254284);
+            c.box(x, y, 2, 17 + std::abs(at % 26 - 13), 0x356FB1);
+            c.box(x, y, 2, 9 + std::abs(at % 18 - 9), 0x49ABE9);
+            c.box(x, y, 2, 8, 0xB9FDFF);
+            c.box(x, y, 2, 4, white);
+        } else {
+            bool gap = false;
+            for (auto j : rails)
+                if (at * speed > j.off + 160 && at * speed < j.land - 160) gap = true;
+            if (gap) continue;
+            if (at % 26 == 0) {
+                c.box(x - 3, y, 7, 75, ink);
+                c.box(x - 2, y, 4, 75, 0xBA522E);
+                for (int d : {-1, 1}) {
+                    c.line(x, y + 24, x + 12 * d, y + 8, ink, 5);
+                    c.line(x, y + 24, x + 12 * d, y + 8, 0xE38C46, 2);
+                }
+            }
+            c.box(x, y, 2, 8, ink);
+            c.box(x, y, 2, 2, 0xFFE59B);
+            c.box(x, y + 3, 2, 3, at % 8 ? 0xBE5B36 : gold);
+        }
+    }
+    if (snow) {
+        for (auto j : slopes) {
+            const int at = (j.off + j.land) / 2, x = runner + (at - t) / speed;
+            if (x < -20 || x > 200) continue;
+            const int y = ground(true, at);
+            if (j.height < 40) {
+                creature(c, Crab, x, y - 8, t);
+                continue;
+            }
+            crystal(c, x - 7, y, 13, 0x2E59D4, mint);
+            crystal(c, x, y, 22, 0x5246BC, 0x7CEBFF);
+            crystal(c, x + 7, y, 11, 0x2E59D4, mint);
+        }
+    } else {
+        for (auto j : rails) {
+            const int at = (j.off + j.land) / 2, x = runner + (at - t) / speed;
+            if (x > -18 && x < 198) creature(c, Spikes, x, 139 + wave(8, t / 147.f), t);
+        }
+    }
+}
+
+void vehicle(const Canvas &c, int t, bool snow) {
+    const auto r = ride(snow, t);
+    const int x = runner, y = r.y;
+    if (!r.flying) {
+        for (int k = 0; k < 8; ++k) {
+            const int d = (t / 8 + k * 7) % 35;
+            c.box(x - 13 - d, y - 2 - d * (k % 4) / 6, 3 + d / 6, 2, snow ? white : gold);
+        }
+    }
+    fox(c, x, y - (snow ? 4 : 12), t, r.flying || snow);
+    if (snow) {
+        for (int i = -20; i <= 20; ++i) {
+            const int a = y + i * r.tilt / 18 - std::max(0, std::abs(i) - 15);
+            c.box(x + i, a - 5, 1, 6, ink);
+            c.box(x + i, a - 4, 1, 3, i < -8 || i >= 10 ? gold : 0xF52D65);
+        }
+    } else {
+        for (int d : {-1, 1}) {
+            const int u = x + d * 10, v = y - 5 + d * r.tilt / 2;
+            c.oval(u, v, 5, 5, ink);
+            c.oval(u, v, 3, 3, 0x91B6CB);
+            c.box(u + wave(2, t / 56.f) - 1, v + wave(2, t / 56.f + tau / 4) - 1, 2, 2, ink);
+        }
+        for (int i = -17; i <= 17; ++i) {
+            const int a = y - 20 + i * r.tilt / 18, h = 12 - std::max(0, std::abs(i) - 12) * 2;
+            c.box(x + i, a, 1, h, ink);
+            c.box(x + i, a + 1, 1, 2, white);
+            if (h > 6) c.box(x + i, a + 4, 1, h - 6, i % 9 ? 0x5280A0 : 0x284C6A);
+        }
+        crystal(c, x, y - 10, 9, 0xFF804D, gold);
+    }
+}
+
+constexpr int climb = 1250, rise = 44, takeoff = 175, airtime = 940;
+constexpr int ledges[] = {42, 127, 60, 140, 50, 119, 43, 134, 60};
+static_assert((std::size(ledges) - 1) * climb == stage);
+
+struct Location { int x, y; };
+Location ascent(int at, int camera) {
+    const int i = at / climb, dt = at % climb - takeoff;
+    return {jump(ledges[i], ledges[i + 1], 0, dt, airtime),
+            112 + camera * rise / climb - i * rise + jump(0, -rise, 47, dt, airtime)};
+}
+
+void templeRoofs(const Canvas &c, int t) {
+    const int scroll = t * rise / climb;
+    for (int i = 0; i <= stage / climb; ++i) {
+        const int x = ledges[i], y = 112 + scroll - i * rise, w = i % 3 ? 26 : 34;
+        if (y < -34 || y > 180) continue;
+        const int edge = x < 90 ? 0 : width;
+        c.line(edge, y + 32, x, y + 6, ink, 5);
+        c.line(edge, y + 32, x, y + 6, 0xB02847, 2);
+        c.box(std::min(edge, x) - 3, y + 3, std::abs(edge - x) + 6, 6, ink);
+        c.box(std::min(edge, x) - 1, y + 5, std::abs(edge - x) + 3, 3, 0xB02847);
+        c.box(x - 14, y + 4, 29, 19, ink);
+        for (int j = -10; j <= 10; j += 5) c.box(x + j - 1, y + 9, 3, 11, 0xE34337);
+        for (int j = -w; j <= w; ++j) {
+            const int v = y - std::max(0, std::abs(j) - w + 9) / 2;
+            c.box(x + j, v, 1, 9, ink);
+            c.box(x + j, v + 1, 1, 2, gold);
+            c.box(x + j, v + 3, 1, 4, j % 4 ? 0xB02847 : 0xFF604A);
+        }
+        for (int d : {-1, 1}) {
+            const int u = x + d * (w - 5), a = u + wave(2, t / 300.f + i);
+            c.line(u, y + 5, a, y + 17, ink);
+            c.oval(a, y + 18, 5, 7, 0xAC1740);
+            c.oval(a, y + 18, 3, 6, 0xFF6D24);
+            c.box(a - 1, y + 14, 2, 8, gold);
+            c.box(a, y + 25, 1, 4, gold);
+        }
+    }
+    if (t / climb % 2 == 1)
+        creature(c, Bat, 90 + (t % climb - 625) / 5, 116 + wave(6, t / 131.f), t);
+}
+
+int swimY(int t) {
+    return 102 + wave(31, t / 490.f) + wave(7, t / 175.f);
+}
+
+void cavern(const Canvas &c, int t) {
+    // The reef scrolls more slowly than the hazards in the foreground.
+    for (int i = 0; i < 7; ++i) {
+        const int x = (510 + i * 33 - t / 28) % 231 - 24;
+        const int y = 164 + wave(4, i * 2.f);
+        c.oval(x, y + 9, 23, 12, 0x251A57);
+        crystal(c, x, y, 15, 0xD12AC4, 0xFE96F4);
+        crystal(c, x + 7, y, 10, 0x4045A1, 0x77FAFF);
+    }
+    for (int i = 0; i < 6; ++i) {
+        const int at = 770 + i * 1540, x = runner + (at - t) / 13;
+        if (x < -22 || x > 202) continue;
+        const bool floor = swimY(at) < 100;
+        const int y = floor ? 141 : 38;
+        for (int j = -2; j <= 2; ++j) {
+            const int h = 45 - std::abs(j) * 9;
+            c.box(x + j * 7 - 4, floor ? y : y - h, 8, h, 0x161850);
+            crystal(c, x + j * 7, floor ? y + 6 : y + 14, h / 2, 0xD12AC4, 0xFE96F4);
+        }
+        creature(c, Spikes, x, y + (floor ? -12 : 20) + wave(4, t / 250.f), t);
+    }
+    for (int i = 0; i < 28; ++i) {
+        const int x = (1000 + i * 37 - t / 21) % width, y = 180 - (i * 67 + t / 29) % width;
+        c.box(x, y, 2, 2, 0x68D8FF);
+        if (i % 6 == 0) c.box(x + 2, y + 2, 2, 2, white);
+    }
+    const int y = swimY(t);
+    for (int i = 0; i < 5; ++i) {
+        const int age = (t + i * 260) % 1300, u = runner + 12 - age / 20 + wave(3, age / 103.f);
+        const int v = swimY(t - age) - 20 - age / 15, r = 2 + i % 3;
+        c.oval(u, v, r, r, 0x69F8FD);
+        c.oval(u, v, r - 1, r - 1, 0x1862AD);
+        c.box(u - 1, v - 1, 1, 1, white);
+    }
+    for (int d : {-1, 1}) {
+        const int v = y - 7 + d * wave(6, t / 95.f);
+        c.line(runner - 3, y - 6, runner - 15, v, ink, 5);
+        c.line(runner - 9, y - 5, runner - 16, v, gold, 3);
+    }
+    c.oval(runner + 1, y - 18, 15, 15, mint);
+    c.oval(runner + 1, y - 18, 14, 14, 0x2362AB);
+    fox(c, runner, y, t, true);
+    c.box(runner + 6, y - 29, 4, 2, white);
+    c.box(runner + 10, y - 27, 2, 3, white);
+}
+
+constexpr int floorY = 136, weakX = 108, weakY = 81;
+constexpr int entrance = 900, cycle = 2600, stomp = 1550, victory = entrance + 2 * cycle + stomp;
+
+void battlements(const Canvas &c, int t) {
+    for (int x = 0; x < width; x += 15) {
+        c.box(x, floorY - 9, 10, 9, 0x392952);
+        c.box(x, floorY - 9, 10, 2, 0xC59BC5);
+    }
+    c.box(0, floorY, width, 45, ink);
+    for (int i = 0; i < 4; ++i) {
+        for (int x = i % 2 * 10 - 20; x < width; x += 20) {
+            const int y = floorY + 4 + i * 8;
+            c.box(x, y, 19, 7, (i + x / 20) % 2 ? 0x574272 : 0x473777);
+            c.box(x, y, 18, 1, 0x96629B);
+        }
+    }
+    c.box(0, floorY, width, 2, gold);
+    for (int x : {48, 90, 132}) {
+        for (int i = -9; i <= 9; ++i) {
+            const int h = 21 - std::abs(i);
+            c.box(x + i, floorY + 2, 1, h, gold);
+            c.box(x + i, floorY + 2, 1, h - 3, 0xE42C60);
+        }
+        crystal(c, x, floorY + 15, 10, 0xAC1740, gold);
+    }
+    for (int x = 0; x < width; x += 3) {
+        const int y = 164 + wave(3, x / 10.f + t / 150.f);
+        c.box(x, y, 3, 22, 0xC52751);
+        c.box(x, y, 3, 7, 0xFF6426);
+        c.box(x, y, 3, 2, gold);
+    }
+}
+
+void dragon(const Canvas &c, int x, int y, int t, bool hurt, bool angry, int charge) {
+    const Color scales = hurt ? white : angry ? 0xFF4A24 : 0xDC2351;
+    const Color shade = hurt ? gold : 0x92154B;
+    const Color hide[] = {ink, shade, scales, 0xFF8140, gold, white, 0x551442, 0xFFEA82, mint, 0x13AAAD};
+    const int flap = wave(11, t / (angry ? 78.f : 135.f));
+    // Swept wing, spiked tail and overlapping belly scales.
+    for (int i = 0; i <= 36; ++i) {
+        const int top = y + 22 - i - i * flap / 36;
+        const int h = 9 + (36 - i) * (i + 1) / 14 - std::abs(i % 12 - 6);
+        c.box(x + 17 + i, top, 1, h, ink);
+        c.box(x + 17 + i, top + 3, 1, h - 5, shade);
+        c.box(x + 17 + i, top + 3, 1, h / 2, scales);
+    }
+    c.line(x + 19, y + 21, x + 53, y - 14 - flap, ink, 5);
+    c.line(x + 19, y + 21, x + 53, y - 14 - flap, 0xFF9850, 2);
+    for (int i = 0; i <= 24; ++i) {
+        const int a = x + 30 + i, b = y + 41 - i * (i - 8) / 29 + i * flap / 72;
+        c.box(a, b - 5, 1, 13 - i / 3, ink);
+        c.box(a, b - 3, 1, 9 - i / 3, scales);
+    }
+    crystal(c, x + 54, y + 31 + flap / 3, 11, 0xFF5C26, gold);
+    c.oval(x + 16, y + 33, 22, 19, ink);
+    c.oval(x + 16, y + 32, 20, 17, scales);
+    c.oval(x + 8, y + 35, 12, 14, shade);
+    for (int i = 0; i < 4; ++i) c.box(x - 2 + i, y + 26 + 6 * i, 19 - i * 2, 5, gold);
+    for (int a : {x - 3, x + 24}) {
+        c.oval(a, y + 48, 11, 7, ink);
+        c.oval(a, y + 47, 9, 5, scales);
+        for (int j = 0; j < 3; ++j) c.box(a - 10 + j * 5, y + 50, 3, 3, white);
+    }
+    c.oval(x + 22, y + 31, 9, 8, ink);
+    c.oval(x + 22, y + 30, 7, 6, shade);
+    for (int i = 0; i < 3; ++i) c.line(x + 16 + i * 4, y + 30, x + 14 + i * 4, y + 34, white, 2);
+
+    // Hinged jaw and the exposed jewel, exactly at the fox's landing point.
+    const int jaw = charge / 2;
+    c.box(x - 19, y + 20, 25, 7 + jaw, ink);
+    c.box(x - 17, y + 21, 21, 4 + jaw, 0xC01B40);
+    c.box(x - 18, y + 24 + jaw, 20, 3, 0xFF9850);
+    if (charge > 0) {
+        c.oval(x - 20, y + 23, charge, charge, 0xFF6426);
+        c.oval(x - 20, y + 23, 1 + charge / 2, 1 + charge / 2, gold);
+    }
+    sprite(c, x - 23, y + 1, 1,
+        "................00......................000\n"
+        "................070.................0000750\n"
+        "................07700000000000000000777740\n"
+        "................0443322222222330077774440\n"
+        "................033332222222223344444400\n"
+        "...............03332222222222222233300\n"
+        "..............03322222222223332222222000000\n"
+        ".............033222222233330002222222333440\n"
+        ".............02222233330000550222222111440\n"
+        "............02222220000557775022222111000\n"
+        "............022211105500577750222211100\n"
+        ".....0000000332211105700577402221111100000\n"
+        "...00333333332222111077444002221111114440\n"
+        "..03332222222222211110000022211111111440\n"
+        ".03220022222222222111111111111111111000\n"
+        ".02220022222222222222222221111111100\n"
+        ".012222222222222222222211111111100\n"
+        ".0111111111111111111111111111100\n"
+        "..0000000000000000000000000000\n"
+        "....05550.....0550...05550\n"
+        ".....0550.....050.....0550\n"
+        "......050..............050\n", hide);
+    crystal(c, x, y + 9, 9, 0x13AAAD, mint);
+}
+
+void fire(const Canvas &c, int age, int size) {
+    if (age < 0 || age > 1000) return;
+    const int x = weakX - 20 - age / 10, y = 104 + std::min(age / 17, 22);
+    for (int i = 0; i < 4; ++i)
+        c.box(x + 3 + i * 4, y - size + i * 4, 9 + wave(6, age / 47.f + i), 4, 0xFF4C1A);
+    c.oval(x, y, size + 2, size + 2, 0xBD1641);
+    c.oval(x, y, size, size, 0xFF6426);
+    c.oval(x - 2, y, size - 2, size - 2, gold);
+    c.oval(x - 3, y, 3, 3, white);
+}
+
+int castle(const Canvas &c, int t) {
+    battlements(c, t);
+    const int round = std::clamp((t - entrance) / cycle, 0, 2);
+    const int dt = t - entrance - round * cycle;
+    const int impact = dt - stomp, end = t - victory;
+    const int hp = 3 - round - (impact >= 0);
+    const int hit = impact >= 0 || !round ? impact : impact + cycle;
+    const int recoil = hit > 0 && hit < 390 ? wave(11, hit * tau / 780) : 0;
+    const int entry = jump(74, 0, 0, t - 170, 660);
+    constexpr int shots[] = {440, 730, 950};
+    int charge = 0;
+    for (int i = 0; i <= round; ++i)
+        charge = std::max(charge, roundToInt(9 * pulse(dt - shots[i], 320)));
+    if (end < 510) {
+        const int x = weakX + entry + recoil;
+        const int y = weakY - entry / 2 + recoil / 2 + std::max(0, end) / 15;
+        dragon(c, x, y, t, hit >= 0 && hit < 180, hp <= 1, charge);
+        for (int i = 0; i <= round; ++i) fire(c, dt - shots[i], 8 + round - i * 2);
+    }
+    const int lift = 460 - round * 80;
+    int x = jump(45, weakX, 0, dt - lift, stomp - lift);
+    int y = jump(floorY, weakY, 36, dt - lift, stomp - lift);
+    if (impact >= 0) {
+        x = jump(weakX, hp ? 45 : 90, 0, impact, 820);
+        y = jump(weakY, floorY, 29, impact, 820);
+        sparks(c, weakX, weakY, impact, mint);
+    }
+    if (end >= 0) {
+        for (int i = 0; i < 5; ++i)
+            sparks(c, 126 + wave(19, i * 2.f), 97 + i * 7, end - 90 * i, i % 2 ? gold : 0xFF5040);
+        if (end >= 830) {
+            y = jump(floorY, floorY, 22, end - 1000, 650);
+            for (int d : {-1, 1}) sparks(c, 90 + d * 42, 71, (end - 830) % 740, d == 1 ? mint : gold);
+            c.number(76, 46, 2000, 4, ink, 2);
+            c.number(75, 45, 2000, 4, gold, 2);
+        }
+    }
+    fox(c, x, y, t, y != floorY);
+    if (end >= 450) {
+        const int v = jump(65, y - 22, 18, end - 450, 600);
+        for (int j = -7; j <= 7; ++j) {
+            const int h = 9 - std::abs(j) % 4;
+            c.box(90 + j, v - h, 1, h, ink);
+            c.box(90 + j, v - h + 1, 1, h - 2, gold);
+        }
+        c.box(89, v - 5, 3, 3, 0xE42C60);
+    }
+    if (end < 600) {
+        c.box(54, 29, 72, 10, ink);
+        for (int i = 0; i < 3; ++i) {
+            const int left = 57 + 23 * i;
+            c.box(left, 31, 21, 6, i < hp ? 0xFA224A : hit < 150 && i == hp ? white : 0x51304C);
+            if (i < hp) c.box(left, 31, 21, 2, 0xFF9850);
+        }
+    }
+    return end >= 0 ? 2000 : 0;
+}
+
+// Two pickups per roof. The other routes use the same cadence but place
+// each coin on the actual path of the vehicle or swimmer.
+int pickups(const Canvas &c, int world, int t) {
+    int collected = 0;
+    for (int at = 420; at < stage; at += climb / 2) {
+        const int age = t - at;
+        collected += age >= 0;
+        if (age >= 350 || age < -1500) continue;
+        int x, y;
+        if (world == Temple) {
+            const auto pos = ascent(at, t);
+            x = pos.x;
+            y = pos.y;
+        } else {
+            x = runner - age / (world == Cavern ? 13 : world == Glacier ? 7 : 10);
+            y = world == Cavern ? swimY(at) : ride(world == Glacier, at).y - (world == Canyon ? 14 : 4);
+        }
+        coin(c, x, y - 16, age, t + at);
+    }
+    return collected;
 }
 
 void summit(const Canvas &c, int ms) {
-    constexpr Color skies[][6] = {
-        {0x214C9D, 0x56C8EE, 0xC4F9EE, 0x579DC8, 0x336796, 0x153869},
-        {0x533599, 0xF67F91, 0xFFDB8B, 0xB65787, 0x693779, 0x382050},
-        {0x151639, 0x3B409A, 0x81E0EC, 0x363176, 0x251D54, 0x191434}
-    };
-    const int world = ms / 20000, island = ms / 2000, t = ms % 2000;
-    const auto &sky = skies[world];
-    for (int i = 0; i < 32; ++i) {
-        const int k = i / 16, f = i % 16;
-        Color color = 0;
-        for (int shift : {0, 8, 16})
-            color |= (((sky[k] >> shift & 255) * (16 - f) + (sky[k + 1] >> shift & 255) * f) / 16) << shift;
-        c.box(0, i * 4, width, 4, color);
+    const int world = ms / stage, t = ms % stage;
+    landscape(c, world, ms);
+    int coins = 0, bonus = 0;
+    for (int i = 0; i < stage / crossing; ++i) {
+        const int age = ms - i * crossing;
+        coins += (age >= 600) + (age >= 1000) + (age >= 1400);
+        if (enemy(i) != Spikes && age >= contactTime(i)) bonus += 100;
     }
-    c.box(0, 128, width, 52, sky[2]);
-    c.oval(136 - ms % 20000 / 650, 54, 16, 16, world == 2 ? white : 0xFFE585);
-    for (int i = 0; i < 20; ++i) {
-        const int x = (241 + i * 53 - ms / 390) % 180;
-        const int y = 17 + (i * 37) % 60;
-        if (world == 2) {
-            c.box(x, y, 1, 1, white);
-            if ((ms / 350 + i) % 8 == 0) c.box(x - 1, y, 3, 1, mint);
-        } else if (i % 3 == 0) {
-            c.oval(x, y, 16, 3, sky[2]);
-            c.oval(x + 2, y - 3, 8, 5, sky[2]);
-        }
+    if (world == Gardens) gardens(c, t);
+    else if (world == Castle) bonus += castle(c, t);
+    else {
+        if (world == Canyon || world == Glacier) track(c, t, world == Glacier);
+        if (world == Temple) templeRoofs(c, t);
+        coins += pickups(c, world, t);
+        if (world == Temple) {
+            const auto pos = ascent(t, t);
+            const int dt = t % climb - takeoff;
+            fox(c, pos.x, pos.y, t, dt >= 0 && dt < airtime, t / climb % 2 ? -1 : 1);
+        } else if (world == Cavern) cavern(c, t);
+        else vehicle(c, t, world == Glacier);
     }
-    for (int layer = 0; layer < 3; ++layer) {
-        const int scroll = ms / (170 - layer * 55);
-        for (int x = 0; x < width; x += 2) {
-            const int pos = x + scroll;
-            const int slope = std::abs((pos + layer * 22) % 72 - 36);
-            const int y = 103 + layer * 24 + slope / 2
-                        + wave(10, pos / 24.0f + layer);
-            c.box(x, y, 2, width - y, sky[3 + layer]);
-            if (layer == 0 && slope < 14) c.box(x, y, 2, (14 - slope) / 2 + pos % 4, sky[2]);
-        }
-    }
-    constexpr int runner = 68;
-    for (int i = island - 1; i <= island + 2; ++i) {
-        const int x = runner + 72 * (i - island) - t * 72 / 2000, y = islandY(i);
-        if (x < -26 || x > 206) continue;
-        if (i % 3 == 1) {
-            c.box(x - 9, y + 14, 10, 70, 0x397AC4);
-            c.box(x - 6, y + 14, 5, 70, 0x52C6EE);
-            for (int k = 0; k < 5; ++k)
-                c.box(x - 8 + k * 2, y + 16 + (ms / 13 + k * 11) % 54, 1, 8, mint);
-        }
-        for (int j = 0; j < 9; ++j) {
-            const int u = x - 22 + j * 5, h = 16 + (i + 8 + j * 7) % 11 - 3 * std::abs(4 - j);
-            c.box(u, y + 3, 5, h + 2, ink);
-            c.box(u + 1, y + 3, 4, h, 0x67417A);
-            c.box(u + 1, y + 4, 2, h / 2, 0xBE6791);
-            c.box(u, y + 2, 5, 3 + j % 3, 0x008577);
-        }
-        c.box(x - 24, y, 49, 4, ink);
-        c.box(x - 23, y, 47, 3, 0x40CB75);
-        c.box(x - 21, y, 43, 1, 0xDAFD76);
-        for (int d : {-1, 1}) {
-            c.line(x + 19 * d, y, x + 20 * d, y - 6, 0x208666, 2);
-            c.oval(x + 20 * d, y - 7, 3, 3, i % 2 ? 0xFF6593 : white);
-            c.box(x + 20 * d - 1, y - 8, 3, 3, gold);
-        }
-        if (i % 2 == 0) {
-            const int u = x + 36, v = (y + islandY(i + 1)) / 2 - 8 + wave(4, ms / 260.0f);
-            for (int side : {-1, 1}) {
-                const int flap = wave(3, ms / 70.0f);
-                c.oval(u + side * 7, v - 3 + flap, 4, 2, white);
-                c.oval(u + side * 6, v - 1 + flap, 3, 1, mint);
-            }
-            c.oval(u, v, 6, 6, ink);
-            c.oval(u, v, 5, 5, 0xBA3865);
-            c.oval(u, v - 1, 5, 4, 0xFC6894);
-            for (int side : {-1, 1}) c.box(u + side * 2 - 1, v - 2, 2, 3, ink);
-        }
-        if (i < island || i > island + 1) continue;
-        for (int k = 0; k < 3; ++k) {
-            const int pickup = 600 + 400 * k, u = x + 72 * pickup / 2000, v = foxY(i, pickup) - 13;
-            const int age = ms - (i * 2000 + pickup);
-            if (age < 0) {
-                const int r = 1 + std::abs(wave(3, ms / 150.0f + k));
-                c.oval(u, v, r + 1, 6, 0x8B4625);
-                c.oval(u, v - 1, r, 5, gold);
-                c.box(u - r / 2, v - 4, 2, 5, white);
-            } else if (age < 350) {
-                for (int s : {-1, 1}) {
-                    c.box(u + s * (4 + age / 45), v - age / 20, 2, 3, white);
-                    c.box(u + s * (7 + age / 48), v + 3 - age / 24, 2, 2, gold);
-                }
-            }
+    if (world > Canyon) coins += (world - Canyon) * (2 * stage / climb);
+    c.box(59, 13, 62, 13, ink);
+    c.oval(67, 19, 3, 4, gold);
+    c.box(66, 16, 2, 4, white);
+    c.number(74, 17, coins, 3, white);
+    c.box(90, 16, 1, 7, 0x74608D);
+    c.number(97, 17, bonus + coins * 10, 5, gold);
+
+    // A diagonal curtain covers the cut between two different camera modes.
+    if (ms > stage - 220 && ms < stage * Castle + 220 && (t < 220 || t > stage - 220)) {
+        const int dt = t < 220 ? t : t - stage;
+        for (int y = 0; y < width; y += 6) {
+            const int x = (dt < 0 ? -25 : 205) - dt + (90 - y) / 4;
+            if (dt < 0) c.box(x, y, width - x, 6, ink);
+            else c.box(0, y, x, 6, ink);
+            c.box(x - 5, y, 10, 6, mint);
+            c.box(x - 2, y, 4, 6, white);
         }
     }
-    fox(c, runner, foxY(island, t), ms, t >= 400 && t < 1600);
-    c.box(71, 13, 38, 13, ink);
-    c.oval(79, 19, 3, 4, gold);
-    c.box(78, 16, 2, 4, white);
-    c.number(88, 17, island * 3 + (t >= 600) + (t >= 1000) + (t >= 1400), 3, white);
 }
+
+} // namespace Summit
 
 // A maintenance bot returns four charges to the beacon in the canopy.
 void barrel(const Canvas &c, int x, int y, int angle) {
@@ -1203,6 +2178,6 @@ void ArcadeScenes::render(uint16_t *pixels, Avatar::ArcadeGame game, uint32_t el
     if (game == Avatar::ArcadeGame::Duel) Battle::duel(canvas, elapsedMs);
     if (game == Avatar::ArcadeGame::Flight) flight(canvas, elapsedMs);
     if (game == Avatar::ArcadeGame::Tower) tower(canvas, elapsedMs);
-    if (game == Avatar::ArcadeGame::Summit) summit(canvas, elapsedMs);
+    if (game == Avatar::ArcadeGame::Summit) Summit::summit(canvas, elapsedMs);
     if (!deferExpansion) Board::expand2x(pixels, pixels, width);
 }

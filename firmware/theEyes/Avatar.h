@@ -47,5 +47,6 @@ void renderArcade(uint16_t *pixels, ArcadeGame game, uint32_t elapsedMs, bool de
                   bool alternateDuel = false);
 void renderClock(uint16_t *pixels, int hour, int minute, ClockBell bell = ClockBell::Hidden,
                  uint32_t bellTimeMs = 0, SeasonFrame weather = {}, VisitorFrame visitor = {}, CatFrame cat = {});
+void renderAlarmSwitch(uint16_t *pixels, int minuteOfDay, bool enabled);
 void renderPcMicrophoneIndicator(uint16_t *pixels);
 }

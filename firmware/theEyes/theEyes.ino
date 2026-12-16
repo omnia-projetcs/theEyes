@@ -27,6 +27,11 @@ uint32_t displayedArcadeTime = UINT32_MAX;
 uint32_t duelFrames = 0;
 IdleAnimations::DuelRotation duelRotation;
 IdleAnimations::Settings animations;
+IdleAnimations::Standalone standalone;
+bool alarmNotice = false;
+bool alarmNoticeDirty = false;
+uint32_t alarmNoticeStart = 0;
+int alarmNoticeMinute = -1;
 uint32_t arcadeSince = 0;
 unsigned displayedAnimation = IdleAnimations::count;
 unsigned automaticGame = IdleAnimations::count;
@@ -105,6 +110,7 @@ bool companionCommand() {
         }
         for (unsigned i = 0; i < IdleAnimations::count; ++i) {
             if (strcmp(name, IdleAnimations::names[i]) == 0 && Voice::state() == Avatar::State::Idle) {
+                standalone = {};
                 preview = i;
                 previewStart = millis();
                 if (i == IdleAnimations::cat) catScene = IdleAnimations::nextCatScene(catScene, esp_random());
@@ -202,6 +208,7 @@ void runCommand() {
         for (unsigned index = 0; index < static_cast<unsigned>(Avatar::State::Count); ++index) {
             const auto candidate = static_cast<Avatar::State>(index);
             if (strcmp(requested, Avatar::name(candidate)) == 0) {
+                standalone = {};
                 autoSleep = false;
                 arcadeSince = lastUse = millis();
                 selectState(candidate);
@@ -262,7 +269,11 @@ void loop() {
     readCommands();
     if (ready) {
         const uint32_t touchTime = millis();
-        const bool tapped = Board::tapped() && (Voice::alarmRinging() || touchTime - lastTap >= 300);
+        const auto button = Board::bootEvent(touchTime);
+        const bool holding = button == BootButton::Event::Hold;
+        const bool wasRinging = Voice::alarmRinging();
+        const bool screenTap = Board::screenTapped() && (wasRinging || touchTime - lastTap >= 300);
+        const bool tapped = screenTap || button == BootButton::Event::Tap || (wasRinging && holding);
         if (tapped) {
             lastTap = touchTime;
         }
@@ -272,6 +283,15 @@ void loop() {
         const bool pcMicrophoneStreaming = Voice::pcMicrophoneStreaming();
         const Avatar::State voiceState = Voice::state();
         const uint32_t now = millis();
+        const bool browse = button == BootButton::Event::Tap && !voiceActive && !wasRinging && !screenTap;
+        if (voiceActive || screenTap || now - lastUse >= sleepAfterMs) standalone = {};
+        if (holding) {
+            alarmNoticeMinute = Voice::toggleAlarm() ? Voice::alarmMinute() : -1;
+            alarmNoticeStart = now;
+            alarmNotice = alarmNoticeDirty = true;
+        } else if (tapped || now - alarmNoticeStart >= 2200) {
+            alarmNotice = false;
+        }
         if (preview != IdleAnimations::count
             && (tapped || voiceState != Avatar::State::Idle || now - previewStart >= IdleAnimations::duration(preview))) {
             preview = IdleAnimations::count;
@@ -292,7 +312,7 @@ void loop() {
             autoSleep = true;
         }
 
-        if (personality && wasVoiceActive && !voiceActive) {
+        if (personality && wasVoiceActive && !voiceActive && !browse) {
             express(Avatar::State::Offline, 1800);
         }
         if (voiceActive && personality && !autoSleep && now - lastGlance >= 18000
@@ -301,7 +321,13 @@ void loop() {
             lastGlance = now;
         }
         // A temporary face never changes the audio phase or resets the idle clock.
-        if (expressionDuration && now - expressionStart < expressionDuration && !night
+        if (browse) {
+            standalone.advance(displayedMinute >= 0);
+            autoSleep = standalone.onClock();
+            selectState(standalone.face());
+            if (standalone.animation(0).id == IdleAnimations::cat)
+                catScene = IdleAnimations::nextCatScene(catScene, esp_random());
+        } else if (expressionDuration && now - expressionStart < expressionDuration && !night
             && (voiceActive || expression == Avatar::State::Offline)) {
             if (state != expression) {
                 selectState(expression);
@@ -330,11 +356,25 @@ void loop() {
             const bool microphoneChanged = pcMicrophoneStreaming != displayedPcMicrophone;
             const uint32_t elapsed = drawAt - stateStarted;
             const bool ringing = Voice::alarmRinging();
-            const bool sleeping = state == Avatar::State::Sleep && elapsed >= Avatar::sleepDurationMs;
+            if (alarmNotice && !ringing) {
+                if (alarmNoticeDirty || microphoneChanged) {
+                    Avatar::renderAlarmSwitch(frame, alarmNoticeMinute, Voice::alarmPending());
+                    drawFrame(pcMicrophoneStreaming, false);
+                    alarmNoticeDirty = false;
+                    lastFrameTime = displayedArcadeTime = UINT32_MAX;
+                    displayedMinute = -1;
+                }
+                lastDraw = drawAt;
+                delay(2);
+                return;
+            }
+            const bool sleeping = state == Avatar::State::Sleep
+                && (standalone.active() ? standalone.onClock() : elapsed >= Avatar::sleepDurationMs);
             const uint32_t idleTime = drawAt - lastUse;
             const bool previewing = preview != IdleAnimations::count;
             IdleAnimations::Frame scene;
             if (previewing) scene = {preview, drawAt - previewStart};
+            else if (standalone.active()) scene = standalone.animation(idleTime);
             else if (!night && !ringing && voiceState == Avatar::State::Idle)
                 scene = animations.game(drawAt - arcadeSince);
             if (catShown && (scene.id != IdleAnimations::count || !sleeping || night || ringing)) {
@@ -358,7 +398,7 @@ void loop() {
                                              doublePixels, alternate);
                     } else {
                         std::tm local{};
-                        Board::localClock(local);
+                        const bool validTime = Board::localClock(local);
                         Avatar::SeasonFrame weather;
                         Avatar::VisitorFrame visitor;
                         Avatar::CatFrame cat;
@@ -368,7 +408,7 @@ void loop() {
                             weather = {static_cast<Avatar::Season>(scene.id - IdleAnimations::games + 1), arcadeTime};
                         else
                             visitor = {static_cast<Avatar::ClockVisitor>(scene.id - IdleAnimations::visitors + 1), arcadeTime, 0, 0};
-                        Avatar::renderClock(frame, local.tm_hour, local.tm_min, Voice::alarmPending()
+                        Avatar::renderClock(frame, validTime ? local.tm_hour : -1, local.tm_min, Voice::alarmPending()
                             ? Avatar::ClockBell::Pending : Avatar::ClockBell::Hidden, 0, weather, visitor, cat);
                     }
                     drawFrame(pcMicrophoneStreaming, doublePixels);
@@ -392,7 +432,8 @@ void loop() {
             displayedArcadeTime = UINT32_MAX;
 
             std::tm local = {};
-            if ((ringing || sleeping) && Board::localClock(local)) {
+            const bool validTime = (ringing || sleeping) && Board::localClock(local);
+            if (validTime || (sleeping && standalone.active())) {
                 if (displayedMinute < 0 || night || ringing) clockVisibleSince = drawAt;
                 auto cat = animations.catFrame(drawAt - clockVisibleSince);
                 const bool catActive = cat.elapsedMs < Avatar::catDurationMs;
@@ -401,7 +442,7 @@ void loop() {
                     cat.scene = catScene;
                     cat.elapsedMs = cat.elapsedMs / clockOverlayFrameIntervalMs * clockOverlayFrameIntervalMs;
                 }
-                const int minute = local.tm_hour * 60 + local.tm_min;
+                const int minute = validTime ? local.tm_hour * 60 + local.tm_min : -2;
                 const auto bell = ringing ? Avatar::ClockBell::Ringing
                     : Voice::alarmPending() ? Avatar::ClockBell::Pending : Avatar::ClockBell::Hidden;
                 const uint32_t bellTime = ringing ? elapsed / bellFrameInterval * bellFrameInterval : 0;
@@ -414,7 +455,7 @@ void loop() {
                 const uint32_t seasonTime = animateSeason
                     ? phase / clockOverlayFrameIntervalMs * clockOverlayFrameIntervalMs
                     : UINT32_MAX;
-                const uint32_t clockAge = sleeping ? elapsed - Avatar::sleepDurationMs : 0;
+                const uint32_t clockAge = sleeping ? (standalone.active() ? elapsed : elapsed - Avatar::sleepDurationMs) : 0;
                 const uint32_t visitorIntervalMs = animations.visitor * 1000;
                 const uint32_t visitorPhase = clockAge % visitorIntervalMs;
                 Avatar::VisitorFrame visitor = displayedVisitor;
@@ -450,7 +491,7 @@ void loop() {
                     const Avatar::SeasonFrame weather = animateSeason
                         ? Avatar::SeasonFrame{season, seasonTime}
                         : Avatar::SeasonFrame{};
-                    Avatar::renderClock(frame, local.tm_hour, local.tm_min, bell, bellTime, weather, visitor, cat);
+                    Avatar::renderClock(frame, validTime ? local.tm_hour : -1, local.tm_min, bell, bellTime, weather, visitor, cat);
                     drawFrame(pcMicrophoneStreaming, false);
                     if (ready) {
                         displayedMinute = minute;

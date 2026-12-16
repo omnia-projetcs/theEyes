@@ -69,8 +69,28 @@ void checkLifeBars() {
         };
         check(650, 42, 42);   // The opening jab was blocked.
         check(5999, 34, 32); // Both fighters dealt damage before the first tag.
+        check(7580, 34, 32); // A jump avoids the sweep.
+        check(12299, 28, 30);
+        check(12300, 28, 28);
+        check(12395, 28, 26);
+        check(12490, 28, 22); // Third impact launches the opponent.
         check(29029, 8, 2);  // Both teams survive until the final special.
         check(29030, 0, 2);
+    }
+}
+
+void checkSupers() {
+    const auto unlit = Board::lcdColor(0x403853);
+    for (int round = 0; round < 4; ++round) {
+        for (int time : {12300, 15740, 26600, 29030}) {
+            const int attacker = ((time == 15740 || time == 29030) ? 1 : 0) ^ (round % 2);
+            const int x = attacker ? 101 : 24;
+            for (int offset : {-400, 0, 175}) {
+                renderDuel(round * 30000 + time + offset);
+                for (int j = 0; j < 11; ++j)
+                    assert((compact[48 * side + x + j * 5] == unlit) == (offset >= 0));
+            }
+        }
     }
 }
 
@@ -173,6 +193,7 @@ int main() {
     checkPose(46964, IronMan, Motion::Cross, -1);
     checkTeams();
     checkLifeBars();
+    checkSupers();
     for (bool alternate : {false, true}) {
         for (uint32_t ms = 0; ms < Avatar::arcadeDurationMs; ms += 33) checkFrame(ms, alternate);
         for (uint32_t ms : {519u, 520u, 14999u, 15000u, 29999u, 30000u, 45000u, 59999u, 60000u, UINT32_MAX})

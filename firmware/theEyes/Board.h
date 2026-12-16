@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include <ctime>
+#include "BootButton.h"
 
 namespace Board {
 constexpr int size = 360;
@@ -23,7 +24,8 @@ inline void expand2x(const uint16_t *source, uint16_t *dest, int rows) {
     }
 }
 bool draw(const uint16_t *pixels, bool doublePixels = false);
-bool tapped();
+BootButton::Event bootEvent(uint32_t now);
+bool screenTapped();
 void lightOn();
 void setBrightness(uint8_t percent);
 bool syncClock(time_t timestamp);

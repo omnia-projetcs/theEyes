@@ -69,5 +69,5 @@ The same service provides both **Bob (USB)** audio devices. Use `--cpu` to keep 
 
 - [firmware/theEyes](firmware/theEyes/) contains the Arduino sketch, display animations, drivers, and USB protocol.
 - [voice](voice/) contains the Python voice service, PipeWire input and output, microphone filtering and diagnostics, and notifications.
-- [3D printing guides](impression-3d/README.md) cover the compact clip-in stand and the spherical enclosure with rear USB-C routing.
+- [3D printing guides](impression-3d/README.md) cover the one-piece stands with a 45° display, compact clip-in stand and spherical enclosure.
 - [.visualizations/theeyes-avatar.html](.visualizations/theeyes-avatar.html) contains an interactive browser preview of the avatar.

@@ -1,8 +1,60 @@
 #include "IdleAnimations.h"
+#include "BootButton.h"
 #include <cassert>
 #include <initializer_list>
 
+void checkButton() {
+    using Event = BootButton::Event;
+    BootButton button(true);
+    assert(button.poll(true, 2400) == Event::None); // Already held at boot.
+    assert(button.poll(false, 2600) == Event::None);
+    assert(button.poll(false, 2630) == Event::None);
+    assert(button.poll(true, 3000) == Event::None);
+    assert(button.poll(false, 3010) == Event::None); // Bounce.
+    assert(button.poll(true, 3020) == Event::None);
+    assert(button.poll(true, 3050) == Event::None);
+    assert(button.poll(false, 5019) == Event::None);
+    assert(button.poll(false, 5049) == Event::Tap);
+    assert(button.poll(true, 5300) == Event::None);
+    assert(button.poll(true, 5330) == Event::None);
+    assert(button.poll(true, 7300) == Event::Hold);
+    assert(button.poll(true, 11000) == Event::None);
+    assert(button.poll(false, 11100) == Event::None);
+    assert(button.poll(false, 11140) == Event::None);
+    const uint32_t start = UINT32_MAX - 900;
+    assert(button.poll(true, start) == Event::None);
+    assert(button.poll(true, start + 35) == Event::None);
+    assert(button.poll(false, start + 2001) == Event::None);
+    assert(button.poll(false, start + 2032) == Event::Hold);
+}
+
+void checkStandalone() {
+    using namespace IdleAnimations;
+    Standalone cycle;
+    assert(!cycle.active());
+    cycle.advance(false);
+    assert(cycle.onClock() && cycle.animation(0).id == count);
+    for (unsigned i = 0; i < static_cast<unsigned>(Avatar::State::Count); ++i) {
+        cycle.advance(i == 0);
+        assert(!cycle.onClock() && cycle.face() == static_cast<Avatar::State>(i));
+        assert(cycle.animation(0).id == count);
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        cycle.advance(false);
+        assert(cycle.animation(0).id == i);
+        assert(cycle.animation(duration(i) - 1).id == i);
+        assert(cycle.animation(duration(i)).id == count);
+    }
+    cycle.advance(false);
+    assert(cycle.onClock() && cycle.animation(0).id == count);
+    cycle = {};
+    cycle.advance(true);
+    assert(cycle.face() == Avatar::State::Idle);
+}
+
 int main() {
+    checkButton();
+    checkStandalone();
     using namespace IdleAnimations;
     Settings s;
     assert(s.valid() && s.game(299999).id == count);

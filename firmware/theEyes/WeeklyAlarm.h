@@ -5,9 +5,10 @@
 
 namespace WeeklyAlarm {
 // The RTC holds UTC. Board::begin installs the Paris timezone for localtime_r.
-// Store both fields atomically. Legacy one-shot deadlines already have zero high bits.
-constexpr int64_t pack(time_t deadline, unsigned days) {
-    return (static_cast<int64_t>(days) << 32) | static_cast<uint32_t>(deadline);
+// Keep the paused flag in the same NVS write. Old alarms have this bit clear.
+constexpr int64_t pausedBit = int64_t{1} << 39;
+constexpr int64_t pack(time_t deadline, unsigned days, bool paused = false) {
+    return (paused ? pausedBit : 0) | (static_cast<int64_t>(days) << 32) | static_cast<uint32_t>(deadline);
 }
 
 constexpr unsigned dayMask(int64_t value) {
@@ -50,5 +51,12 @@ inline time_t next(time_t now, unsigned days, int minute) {
         }
     }
     return 0;
+}
+
+inline time_t resume(time_t now, time_t saved, unsigned days) {
+    if (!now || !saved) return 0;
+    if (saved > now) return saved;
+    // A missed one-shot can be rearmed at its next local time, still just once.
+    return next(now, days ? days : 127, minuteOfDay(saved));
 }
 }

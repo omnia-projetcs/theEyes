@@ -42,7 +42,11 @@ In the maze chase, a rover collects pellets while three drones try to catch it. 
 
 Keep the device connected over USB. With the voice service running on the PC, tap the screen and ask your question in English, or in French if you set `BOB_LANGUAGE=french` in `.env`. Pause briefly when you finish, or tap again to stop recording. After an error, Bob reopens the microphone so you can repeat yourself.
 
-When Bob is on, the side **BOOT** button does the same thing as tapping the screen. Use it to start or stop recording, interrupt playback, dismiss an alarm, or cycle through the animations in demo mode. [Waveshare board documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.85C#onboard-resources)
+With the PC service connected, a short press of **BOOT** (upper right, USB-C down) starts or stops recording or interrupts playback on release. During an alarm, a short press dismisses the current chime. [Waveshare board documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.85C#onboard-resources)
+
+Without the service, press **BOOT** briefly to show the clock. If the clock is already visible, the first press goes straight to the first face. Further presses cycle through the 16 faces, seven games and ten clock animations, then return to the clock. A minute of inactivity ends manual browsing. Tapping the screen still cycles through faces.
+
+Hold **BOOT** for two seconds to pause or resume the programmed alarm, with or without the PC. Bob keeps its time and repeat days across restarts. A green bell means enabled, a crossed red bell means paused, and an amber bell with dashes means the change was unavailable. If a paused one-time alarm has passed, resuming it schedules the next occurrence of that local time.
 
 Say “Play some music” in English or “Mets de la musique” in French to shuffle MP3s from `/home/nico/Musique` and its subdirectories. Tap the screen to stop the music and open the microphone. The PC uses FFmpeg to read the files and sends compressed audio over USB for Bob to decode and play.
 
