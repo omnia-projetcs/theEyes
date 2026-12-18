@@ -4,9 +4,7 @@ See the main README for the [hardware references](../README.md#hardware) and [Li
 
 ## Display and animations
 
-The images and GIFs below use Bob's display code. For full-length playback, download the [standalone HTML preview](../.visualizations/theeyes-avatar.html) and open it locally in a recent browser. Choose a scene, pause it, drag the timeline or replay it. The preview uses a fixed clock time of 07:30 and needs no board or network connection.
-
-![Bob's 16 faces, from idle through worried, hot, curious and yawning](../docs/images/avatar-states.png)
+See the [animation gallery and offline preview](../README.md#display-and-animations) in the main README.
 
 In demo mode, tap the screen to cycle through the avatar states. While Bob records a voice request, a band of light sweeps down both eyes. The eyes move while Bob thinks, and the waveform in the middle of the face follows his voice as he speaks. During music playback, five amber bars rise and fall with the audio level.
 
@@ -14,11 +12,7 @@ In demo mode, tap the screen to cycle through the avatar states. While Bob recor
 
 After one minute of inactivity, Bob closes his eyes and shows the time in Paris. The display updates every minute, and the USB service syncs the clock from the PC.
 
-![Clock showing snow, rain, sunshine, falling leaves, a scheduled alarm and a ringing alarm](../docs/images/clock-animations.gif)
-
 By default, after three minutes of inactivity, a five-second translucent animation appears behind the clock. It repeats every three minutes while Bob stays asleep. The clock month determines the effect. Bob shows snow from December through February, rain from March through May, sun from June through August, and falling leaves from September through November.
-
-![Santa, an elf, swallows, a squirrel and the Grim Reaper crossing the clock](../docs/images/clock-visitors.gif)
 
 While the clock is visible, a translucent seasonal visitor crosses behind it every thirty seconds by default. Each pass lasts three seconds and starts from a different edge than the previous one. A little elf runs past from March through May, a flock of swallows flies by from June through August, and a squirrel bounds across in September and November. In October, the Grim Reaper glides by with a sickle. Santa runs across with a bag of gifts in December.
 
@@ -26,15 +20,9 @@ Open **Écran → Animations de l’horloge** to preview or disable individual e
 
 **Petit chat** walks above the time and pauses to chase a butterfly, wash a paw, stretch or lie down for a nap. The cat stretches after sleeping and walks away at an easy pace. Each visit picks one of four scenes at random, excluding the previous one, including during previews. This year-round visit lasts 18 seconds. It starts eight seconds after the clock appears, then repeats every minute by default, alternating directions. Use **Passage du chat** to set its own interval, or turn off its switch. Night mode and ringing alarms suspend automatic visits.
 
-![The little cat chasing a butterfly, napping, washing a paw and stretching above the clock](../docs/images/clock-cat.gif)
-
 ### Arcade demos
 
-![Animated excerpts from the space, maze, and snake demos](../docs/images/arcade-demos.gif)
-
 In the maze chase, a rover collects pellets while three drones try to catch it. Power cells let the rover tag the drones and send them back to their starting points. The demo tracks score and lives, refills the maze when the rover clears it, and starts a fresh game after the last life is lost.
-
-![Duel, Escadrille, Tour des fûts and Îles célestes rendered on round displays](../docs/images/arcade-companion.gif)
 
 In **Écran → Animations d’arcade**, use the switches to include any of the eleven demos in the rotation. **Délai d’inactivité** sets how long Bob waits before the first game (10 seconds to one hour, default five minutes). Each game lasts one minute. **Entre deux jeux** sets the pause before the next enabled game (zero to one hour, default four minutes). Switching all games off leaves the clock and its effects available. The PC stores these settings and sends them back on USB reconnection.
 
@@ -48,19 +36,11 @@ In **Tour des fûts**, a horned giant throws dynamite as a robot climbs ladders 
 
 **Îles célestes** follows a fox through floating gardens, a canyon, a temple, an underwater cavern and a glacier before the final encounter with a dragon at the castle.
 
-![Flappy Plume flying between gates over the sea at midday, sunset and night](../docs/images/flappy-plume.gif)
-
 In **Flappy Plume**, a coral bird flies through 36 gates over the sea, collecting a star at each crossing.
-
-![Les Trois Astres, from the first slime encounter to the three heroes defeating a horned demon](../docs/images/les-trois-astres.gif)
 
 In **Les Trois Astres**, a knight, an archer and a sorcerer fight slimes, goblins, giant ants and ogres. At 0:36 a horned demon lands on the bridge. The three gems below the party light up as the heroes prepare a combined strike. At 0:55.6 the demon breaks apart in a shower of light.
 
-![An arrow in flight, a diving camera and the final blast in Les Trois Astres 3D](../docs/images/les-trois-astres-3d.gif)
-
 **Les Trois Astres 3D** follows the same minute of combat from moving cameras. Follow the arrow over the archer’s shoulder at 0:12, look down on the giant ants at 0:24 and watch the demon descend from below at 0:36. The knight switches between overhead cuts, sweeps, rising strikes and dives. The archer draws from a quiver and the sorcerer levitates to cast. The [motion code](theEyes/QuestMotion.h) keeps their poses tied to the same impacts as the 2D edition. The ESP32 draws articulated 3D models at 180 × 180, using part of the existing display buffer for depth, then doubles the pixels for the LCD. Send `astres status` over USB to read the number of frames drawn and the board time in milliseconds.
-
-![Julia sets, folded crystals and rosettes from three different runs of Fractales](../docs/images/fractales.gif)
 
 **Fractales** spends 20 seconds each on a Julia set, a crystal and a rosette. Each run starts with a different family from the previous run. A random seed controls the order, shapes, palette, speed and direction of rotation. The [offline preview](../.visualizations/theeyes-avatar.html) keeps the same seed while you pause or move the slider and picks another when you restart or the minute loops.
 
