@@ -109,7 +109,12 @@ input[type=time] { width: 110px; max-width: none }
   display: flex; align-items: center; gap: 10px; text-align: left; flex: 1; padding: 4px 8px 4px 0;
   min-height: 44px; font-size: 15px; background: transparent;
 }
-.animation .thumb { width: 42px; height: 42px; border-radius: 50%; flex: none; background: #10122c url(/arcade.png) no-repeat; background-size: auto 100% }
+.animation .thumb {
+  --size: 42px;
+  width: var(--size); height: var(--size); border-radius: 50%; flex: none;
+  background: #10122c url(/arcade.png) no-repeat; background-size: auto 100%;
+  background-position-x: calc(-1 * var(--frame) * var(--size));
+}
 .animation button::after { content: ""; margin-left: auto; border: 6px solid transparent; border-left: 9px solid var(--accent) }
 .animation button[aria-pressed=true]::after { border: 0; width: 9px; height: 9px; border-radius: 50%; background: white }
 .animation [aria-pressed=true] { padding-left: 6px }

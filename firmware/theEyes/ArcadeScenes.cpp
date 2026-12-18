@@ -1,6 +1,8 @@
 #include "ArcadeScenes.h"
 #include "ArcadeFlight.h"
-#include "Board.h"
+#include "ArcadeCanvas.h"
+#include "ArcadeQuest.h"
+#include "ArcadeQuest3D.h"
 #include "DuelSprites.h"
 
 #include <algorithm>
@@ -8,117 +10,7 @@
 #include <iterator>
 
 namespace {
-constexpr int width = Board::size / 2;
-static_assert(width == 180);
-using Color = uint32_t;
-constexpr Color ink = 0x10122C;
-constexpr Color white = 0xFFF9E6;
-constexpr Color gold = 0xFFCE55;
-constexpr Color mint = 0x78FDE5;
-constexpr float tau = 6.2831853f;
-
-int roundToInt(float n) {
-    return static_cast<int>(std::lround(n));
-}
-
-int wave(int distance, float phase) {
-    return roundToInt(distance * std::sin(phase));
-}
-
-float pulse(int t, int duration) {
-    const float p = std::max(0.0f, 1.0f - std::abs(t) / static_cast<float>(duration));
-    return p * p * (3 - 2 * p);
-}
-
-// Use the first quarter of the existing framebuffer for a 180x180 pixel-art
-// canvas. Expanding backwards avoids a second buffer and per-frame allocations.
-struct Canvas {
-    uint16_t *pixels;
-    unsigned light;
-
-    uint16_t shade(Color rgb) const {
-        if (light < 256) {
-            rgb = ((((rgb & 0xFF00FF) * light) >> 8) & 0xFF00FF)
-                | ((((rgb & 0x00FF00) * light) >> 8) & 0x00FF00);
-        }
-        return Board::lcdColor(rgb);
-    }
-
-    void box(int x, int y, int w, int h, Color rgb) const {
-        const int right = std::min(width, x + w), bottom = std::min(width, y + h);
-        x = std::max(0, x);
-        if (x >= right) return;
-        const auto color = shade(rgb);
-        for (int row = std::max(0, y); row < bottom; ++row) {
-            std::fill(pixels + row * width + x, pixels + row * width + right, color);
-        }
-    }
-
-    void oval(int x, int y, int rx, int ry, Color rgb) const {
-        for (int i = -ry; i <= ry; ++i) {
-            const int r = roundToInt(rx * std::sqrt(1.0f - static_cast<float>(i * i) / (ry * ry)));
-            box(x - r, y + i, r * 2 + 1, 1, rgb);
-        }
-    }
-
-    void line(int x, int y, int u, int v, Color rgb, int size = 1) const {
-        const int length = std::max({std::abs(u - x), std::abs(v - y), 1});
-        for (int i = 0; i <= length; ++i) {
-            box(x + (u - x) * i / length - size / 2, y + (v - y) * i / length - size / 2, size, size, rgb);
-        }
-    }
-
-    void number(int x, int y, int value, int digits, Color color, int scale = 1) const {
-        constexpr unsigned glyph[] = {075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717};
-        while (digits--) {
-            const int left = x + digits * 4 * scale;
-            const auto code = glyph[value % 10];
-            for (int i = 0; i < 15; ++i) {
-                if (code & (1 << (14 - i))) {
-                    box(left + i % 3 * scale, y + i / 3 * scale, scale, scale, color);
-                }
-            }
-            value /= 10;
-        }
-    }
-};
-
-// Hand-drawn sprites use digits for palette indices and dots for empty pixels.
-void sprite(const Canvas &c, int left, int top, int dir, const char *rows, const Color (&palette)[10]) {
-    int x = left;
-    for (const char *p = rows; *p;) {
-        const char cell = *p++;
-        if (cell == '\n') {
-            ++top;
-            x = left;
-            continue;
-        }
-        int run = 1;
-        while (*p == cell) { ++run; ++p; }
-        if (cell != '.') c.box(dir > 0 ? x : x - run + 1, top, run, 1, palette[cell - '0']);
-        x += dir * run;
-    }
-}
-
-void sparks(const Canvas &c, int x, int y, int age, Color color) {
-    if (age < 0 || age > 460) return;
-    if (age < 140) {
-        c.oval(x, y, 7, 7, color);
-        c.oval(x, y, 4, 4, white);
-    }
-    for (int i = 0; i < 10; ++i) {
-        const float a = i * tau / 10 + 0.3f;
-        const int r = 4 + age * (i % 3 + 2) / 88;
-        c.line(x + wave(r, a), y + wave(r, a + 1.57f), x + wave(r + 3, a),
-               y + wave(r + 3, a + 1.57f), i % 2 ? white : color, age < 220 ? 2 : 1);
-    }
-}
-
-Color mix(Color a, Color b, unsigned p) {
-    constexpr unsigned rb = 0xFF00FF, green = 0xFF00;
-    return ((((a & rb) * (256 - p) + (b & rb) * p) >> 8) & rb)
-         | ((((a & green) * (256 - p) + (b & green) * p) >> 8) & green);
-}
+using namespace ArcadeArt;
 
 // Four bouts on the waterfront. Positions, contacts and the two life bars all
 // use the same timeline, so a late frame never slows down the choreography.
@@ -1990,6 +1882,186 @@ void summit(const Canvas &c, int ms) {
 
 } // namespace Summit
 
+namespace Flappy {
+constexpr int birdX = 60, period = 1600, gates = 36;
+// The first height is the approach. The last two carry the bird past the finish.
+constexpr int height[] = {
+    106, 80, 65, 93, 120, 87, 105, 72, 65, 98, 117, 84, 66,
+    89, 113, 78, 105, 69, 92, 65, 93, 119, 106, 72, 95, 65,
+    100, 71, 107, 120, 83, 65, 95, 115, 77, 104, 85, 68, 60
+};
+static_assert(std::size(height) == gates + 3);
+
+void coast(const Canvas &c, int ms) {
+    const int dusk = std::clamp((ms - 12000) / 70, 0, 256);
+    const int night = std::clamp((ms - 31000) / 63, 0, 256);
+    const auto sky = [=](Color day, Color sunset, Color dark) {
+        return mix(mix(day, sunset, dusk), dark, night);
+    };
+    const Color high = sky(0x3473DE, 0x6844AF, 0x101542);
+    const Color low = sky(0x89EFFF, 0xFF897C, 0x564AA1);
+    const Color haze = sky(0xFFF4BB, 0xFFDA77, 0xCE79AE);
+    const Color sea = sky(0x239FBE, 0xB85282, 0x363574);
+    for (int y = 0; y < 132; y += 2)
+        c.box(0, y, width, 2, y < 82 ? mix(high, low, y * 3) : mix(low, haze, (y - 82) * 5));
+    if (night) {
+        for (int i = 0; i < 32; ++i) {
+            const int x = i * 47 % width, y = 5 + i * 31 % 72;
+            c.box(x, y, 1, 1, mix(mix(high, low, y * 3), white, night * (3 + wave(1, i + ms / 410.f)) / 4));
+        }
+    }
+    const int sun = 48 + ms / 430;
+    if (sun < 156) {
+        c.oval(123, sun, 20, 20, mix(low, haze, 116 + dusk / 2));
+        c.oval(123, sun, 16, 16, 0xFFF9BD);
+        for (int i = 1; i < 4; ++i) c.box(106, sun + i * 4, 35, i, haze);
+    }
+    if (ms > 32000) {
+        const int moon = 150 - (ms - 32000) / 240;
+        c.oval(109, moon, 12, 12, 0xFFF6D6);
+        c.oval(105, moon - 3, 3, 3, 0xFFDAB2);
+        c.oval(112, moon + 5, 2, 2, 0xFFDAB2);
+    }
+    // Clouds, islands and ripples move at different speeds.
+    const Color cloud = sky(0xE2FAFF, 0xFFBF9E, 0x7264B3);
+    for (int i = 0; i < 5; ++i) {
+        const int x = 214 - (i * 97 + ms / 75) % 252, y = 38 + i * 41 % 76;
+        c.oval(x, y, 12, 9, cloud);
+        c.oval(x - 12, y + 3, 9, 6, cloud);
+        c.oval(x + 13, y + 4, 10, 5, cloud);
+        c.box(x - 26, y + 6, 55, 3, cloud);
+        c.box(x - 11, y + 11, 34, 1, cloud);
+    }
+    const Color far = sky(0x6CBCCC, 0xC56789, 0x57498D);
+    const Color near = sky(0x387E9C, 0x804076, 0x282863);
+    const int beacon = 218 - ms / 39 % 268;
+    c.box(beacon - 3, 104, 7, 13, cloud);
+    c.box(beacon - 3, 109, 7, 3, near);
+    c.box(beacon - 4, 102, 9, 3, near);
+    c.box(beacon - 2, 98, 5, 4, ms / 600 % 3 ? gold : white);
+    c.box(beacon - 3, 96, 7, 2, near);
+    c.box(beacon - 1, 94, 3, 2, near);
+    for (int x = 0; x < width; x += 2) {
+        const int a = (x + ms / 58) % 98, b = (x + ms / 39) % 134;
+        const int ridge = std::max(0, 28 - std::abs(a - 35) * 2 / 3) + std::abs(a % 11 - 5) / 2;
+        c.box(x, 132 - ridge, 2, ridge, far);
+        const int cliff = std::max(0, 18 - std::abs(b - 84) / 2) + (b / 6) % 3;
+        c.box(x, 132 - cliff, 2, cliff, near);
+    }
+    for (int y = 132; y < width; y += 2) c.box(0, y, width, 2, mix(sea, near, (y - 132) * 5));
+    c.box(0, 132, width, 1, haze);
+    for (int i = 0; i < 40; ++i) {
+        const int x = width - (i * 67 + ms / (44 - i / 2)) % 192;
+        c.box(x, 134 + i * 17 % 45, 3 + i % 8, 1, std::abs(x - 112) < 14 ? haze : far);
+    }
+    const int boat = 206 - ms / 27 % 232, deck = 149 + wave(1, ms / 320.f);
+    c.box(boat - 8, deck, 17, 2, near);
+    c.box(boat - 6, deck + 2, 13, 1, near);
+    for (int i = 0; i < 12; ++i) {
+        c.box(boat - i / 2, deck - 13 + i, 1 + i / 2, 1, cloud);
+        if (i > 3) c.box(boat + 2, deck - 13 + i, (i - 2) / 2, 1, haze);
+    }
+}
+
+void pillar(const Canvas &c, int x, int y, int dir) {
+    // Mirror the same brass cap above and below each opening.
+    const auto band = [&](int start, int h, int half, Color color) {
+        c.box(x - half, y + (dir > 0 ? start : 1 - start - h), 2 * half + 1, h, color);
+    };
+    const int top = dir > 0 ? y + 7 : 0, h = dir > 0 ? width - top : y - 6;
+    c.box(x - 10, top, 21, h, ink);
+    c.box(x - 8, top, 17, h, 0x14546C);
+    c.box(x - 8, top, 13, h, 0x159C99);
+    c.box(x - 7, top, 3, h, 0x62E4B3);
+    c.box(x + 1, top, 2, h, 0x23BC9F);
+    band(0, 10, 12, ink);
+    band(1, 7, 11, 0xB15B36);
+    band(1, 5, 11, gold);
+    band(1, 2, 10, 0xFFF2A4);
+    band(3, 4, 7, 0xDC7832);
+    band(2, 6, 4, ink);
+    for (int i = -3; i <= 3; ++i) band(5 + i, 1, 3 - std::abs(i), i < 0 ? white : mint);
+}
+
+void star(const Canvas &c, int x, int y) {
+    for (int i = -6; i <= 6; ++i) {
+        const int r = std::abs(i) < 2 ? 6 - std::abs(i) * 3 : (6 - std::abs(i)) / 2;
+        c.box(x - r - 1, y + i, r * 2 + 3, 1, 0xC14B30);
+        c.box(x - r, y + i, r * 2 + 1, 1, gold);
+    }
+    c.box(x - 2, y, 5, 1, white);
+    c.box(x, y - 3, 1, 7, white);
+}
+
+void bird(const Canvas &c, int ms) {
+    // A wing beat launches each parabola. The short arc peaks at the star.
+    const int i = (ms + 250) / period, t = (ms + 250) % period;
+    const int delta = height[i + 1] - height[i];
+    const int beat = t < 500 ? 500 : 550;
+    const float p = (t < 500 ? t : (t - 500) % beat) / float(beat);
+    const float slope = t < 500 ? 0 : delta / 1100.f;
+    const int y = height[i] + 15 + roundToInt(slope * (t - 500) - 0.00024f * beat * beat * p * (1 - p));
+    const int pitch = roundToInt(14 * (slope + 0.00024f * beat * (2 * p - 1)));
+    const int exit = std::max(0, ms - gates * period - 400);
+    const int x = birdX + exit * exit / 28000;
+    constexpr Color coral = 0xFF5260, berry = 0xB32657;
+    // Tail, crest, white bib and a gold bill.
+    for (int d : {-1, 1}) {
+        c.line(x - 6, y + 2, x - 15, y - pitch + 3 * d, ink, 5);
+        c.line(x - 6, y + 2, x - 15, y - pitch + 3 * d, 0x19869A, 2);
+        c.line(x + 2, y - 6, x - 3 + 3 * d, y - 11 - d, ink, 4);
+        c.line(x + 2, y - 6, x - 3 + 3 * d, y - 11 - d, coral, 2);
+    }
+    c.oval(x, y, 12, 10, ink);
+    c.oval(x, y, 10, 9, berry);
+    c.oval(x + 1, y - 2, 9, 7, coral);
+    c.oval(x + 3, y + 4, 6, 4, white);
+    c.box(x - 1, y - 7, 5, 2, 0xFF9C7D);
+    c.oval(x + 6, y - 2 + pitch, 4, 4, white);
+    c.oval(x + 6, y - 2 + pitch, 3, 3, ink);
+    c.box(x + 6, y - 4 + pitch, 2, 2, white);
+    c.box(x + 3, y + 2 + pitch, 4, 1, berry);
+    for (int j = 0; j < 6; ++j) {
+        const int h = (6 - j) / 2;
+        c.box(x + 10 + j, y + pitch - h, 1, 2 * h + 1, ink);
+        if (h) c.box(x + 10 + j, y + pitch - h + 1, 1, 2 * h - 1, gold);
+    }
+    const int wing = wave(8, tau * p - 0.9f);
+    constexpr int feathers[] = {2, 4, 5, 5, 5, 5, 5, 4, 4, 4, 3, 3, 3, 2, 1};
+    for (int j = 0; j < 15; ++j) {
+        const int v = y + 1 + wing * j / 12, r = feathers[j];
+        c.box(x - j, v - r, 1, 2 * r + 1, ink);
+        if (j && r > 1) {
+            c.box(x - j, v - r + 1, 1, 2 * r - 1, 0x146086);
+            c.box(x - j, v - r + 1, 1, r, 0x28D6C9);
+            if (j < 10) c.box(x - j, v - r + 1, 1, 1, mint);
+        }
+    }
+}
+
+void render(const Canvas &c, int ms) {
+    coast(c, ms);
+    const int score = std::min(ms / period, gates);
+    for (int i = std::max(1, score); i <= std::min(gates, score + 2); ++i) {
+        const int age = ms - i * period, x = birdX - age / 16;
+        const int gap = 35 - i / 9;
+        if (x < -12 || x >= width + 12) continue;
+        for (int d : {-1, 1}) pillar(c, x, height[i] + d * gap, d);
+        if (age < 0) star(c, x, height[i]);
+        else sparks(c, x, height[i], age, gold);
+    }
+    if (ms > gates * period + 400) {
+        for (int i = 0; i < 5; ++i)
+            sparks(c, 44 + i * 24, 58 + i % 2 * 51, ms - gates * period - 480 - i * 290, mint);
+    }
+    bird(c, ms);
+    c.box(76, 7, 29, 15, ink);
+    for (int x : {76, 104}) c.oval(x, 14, 7, 7, ink);
+    star(c, 80, 14);
+    c.number(91, 10, score, 2, white, 2);
+}
+} // namespace Flappy
+
 // A maintenance bot returns four charges to the beacon in the canopy.
 void barrel(const Canvas &c, int x, int y, int angle) {
     c.oval(x, y, 7, 7, ink);
@@ -2179,5 +2251,9 @@ void ArcadeScenes::render(uint16_t *pixels, Avatar::ArcadeGame game, uint32_t el
     if (game == Avatar::ArcadeGame::Flight) flight(canvas, elapsedMs);
     if (game == Avatar::ArcadeGame::Tower) tower(canvas, elapsedMs);
     if (game == Avatar::ArcadeGame::Summit) Summit::summit(canvas, elapsedMs);
+    if (game == Avatar::ArcadeGame::Flappy) Flappy::render(canvas, elapsedMs);
+    if (game == Avatar::ArcadeGame::Quest) return ArcadeQuest::render(canvas, elapsedMs);
+    if (game == Avatar::ArcadeGame::Quest3D)
+        ArcadeQuest3D::render(pixels, pixels + width * width, width, width, elapsedMs);
     if (!deferExpansion) Board::expand2x(pixels, pixels, width);
 }

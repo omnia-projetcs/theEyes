@@ -1,6 +1,7 @@
 #include "IdleAnimations.h"
 #include "BootButton.h"
 #include <cassert>
+#include <cstring>
 #include <initializer_list>
 
 void checkButton() {
@@ -52,11 +53,45 @@ void checkStandalone() {
     assert(cycle.face() == Avatar::State::Idle);
 }
 
+void checkFractalRotation() {
+    using namespace IdleAnimations;
+    FractalRotation rotation;
+    static int calls = 0;
+    auto repeated = []() -> uint32_t { ++calls; return UINT32_MAX; };
+    assert(rotation.select(UINT32_MAX, 0, repeated) == UINT32_MAX);
+    assert(rotation.select(21, 22, repeated) == UINT32_MAX);
+    assert(rotation.select(21, 22, repeated) == UINT32_MAX);
+    assert(calls == 1 && rotation.plays == 1);
+    const auto second = rotation.select(80, 0, repeated);
+    assert(second % 3 != UINT32_MAX % 3);
+    assert(rotation.select(60079, 59999, repeated) == second);
+    assert(rotation.select(60080, 0, repeated) % 3 != second % 3);
+    assert(calls == 3 && rotation.plays == 3);
+}
+
 int main() {
     checkButton();
     checkStandalone();
+    checkFractalRotation();
     using namespace IdleAnimations;
     Settings s;
+    constexpr unsigned flappy = static_cast<unsigned>(Avatar::ArcadeGame::Flappy);
+    constexpr unsigned quest = static_cast<unsigned>(Avatar::ArcadeGame::Quest);
+    static_assert(switchBit(flappy) == (1u << 17) && switchBit(cat) == (1u << 16));
+    constexpr unsigned astres = static_cast<unsigned>(Avatar::ArcadeGame::Quest3D);
+    constexpr unsigned fractal = static_cast<unsigned>(Avatar::ArcadeGame::Fractal);
+    static_assert(switchBit(quest) == (1u << 18) && switchBit(astres) == (1u << 19));
+    static_assert(switchBit(fractal) == (1u << 20) && games == 11);
+    assert(!std::strcmp(name(fractal), "fractal") && duration(fractal) == 60000);
+    assert(!std::strcmp(name(astres), "astres") && duration(astres) == 60000);
+    assert(!std::strcmp(name(flappy), "flappy") && duration(flappy) == 60000);
+    assert(!std::strcmp(name(quest), "quest") && duration(quest) == 60000);
+    for (unsigned i = 0; i < count; ++i) {
+        if (i < flappy || i >= games) assert(wireIndex(i) == (i < flappy ? i : i - 4));
+        s.enabled = switchBit(i);
+        for (unsigned j = 0; j < count; ++j) assert(s.includes(j) == (i == j));
+    }
+    s.enabled = all;
     assert(s.valid() && s.game(299999).id == count);
     for (unsigned i = 0; i < 2 * games; ++i) {
         const auto start = (i + 1) * 300000;
@@ -68,7 +103,9 @@ int main() {
     s.delay = 10;
     s.pause = 0;
     for (unsigned mask = 0; mask < (1u << games); ++mask) {
-        s.enabled = mask | (all & ~((1u << games) - 1));
+        s.enabled = all;
+        for (unsigned i = 0; i < games; ++i)
+            if (!(mask & (1u << i))) s.enabled &= ~switchBit(i);
         assert(s.game(9999).id == count);
         if (!mask) assert(s.game(10000).id == count);
         uint32_t start = 10000;
@@ -94,7 +131,7 @@ int main() {
     assert(!rotation.select(70, 0));
     assert(duration(0) == 60000 && duration(games) == 5000 && duration(visitors) == 3000);
     assert(duration(cat) == 18000 && s.catFrame(8000).elapsedMs == Avatar::catDurationMs);
-    s.enabled = 1u << cat;
+    s.enabled = switchBit(cat);
     assert(s.game(10000).id == count);
     assert(s.catFrame(7999).elapsedMs == Avatar::catDurationMs);
     assert(s.catFrame(8000).elapsedMs == 0 && !s.catFrame(8000).mirrored);

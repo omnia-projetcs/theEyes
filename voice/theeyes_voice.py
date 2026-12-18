@@ -208,6 +208,14 @@ class Device:
                     self.companion.status["arcade"] = True
                 if self.companion and line == b"VOICE features clock-cat":
                     self.companion.status["clock_cat"] = True
+                if self.companion and line == b"VOICE features flappy":
+                    self.companion.status["flappy"] = True
+                if self.companion and line == b"VOICE features quest":
+                    self.companion.status["quest"] = True
+                if self.companion and line == b"VOICE features astres":
+                    self.companion.status["astres"] = True
+                if self.companion and line == b"VOICE features fractal":
+                    self.companion.status["fractal"] = True
                 if self.companion and line == b"VOICE features idle-animations":
                     self.companion.status["idle_animations"] = True
                 if self.companion and line.startswith(b"IDLE settings "):

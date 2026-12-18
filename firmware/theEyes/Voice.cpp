@@ -195,6 +195,10 @@ void startSession() {
     Serial.println("VOICE features weekly");
     Serial.println("VOICE features arcade");
     Serial.println("VOICE features clock-cat");
+    Serial.println("VOICE features flappy");
+    Serial.println("VOICE features quest");
+    Serial.println("VOICE features astres");
+    Serial.println("VOICE features fractal");
     Serial.println("VOICE features idle-animations");
 }
 

@@ -73,9 +73,10 @@ function animations(data) {
   if (!s.arcade) return;
   const games = $("#games");
   const cat = extended && Boolean(s.clock_cat);
-  if (games.dataset.extended !== String(extended) || games.dataset.cat !== String(cat)) {
-    games.dataset.extended = String(extended);
-    games.dataset.cat = String(cat);
+  const extraGames = ["flappy", "quest", "astres", "fractal"];
+  const features = [extended, cat, ...extraGames.map(key => extended && Boolean(s[key]))].join("/");
+  if (games.dataset.features !== features) {
+    games.dataset.features = features;
     $("#clock-cat").hidden = !cat;
     games.className = extended ? "group" : "faces";
     $("#rotation").hidden = $("#overlays").hidden = !extended;
@@ -84,6 +85,7 @@ function animations(data) {
     const catalog = data.animations || [["duel", "Duel"], ["flight", "Escadrille"], ["tower", "Tour des fûts"]];
     catalog.forEach(([key, title], index) => {
       if (key === "cat" && !cat) return;
+      if (extraGames.includes(key) && !(extended && s[key])) return;
       if (!extended && !["duel", "flight", "tower"].includes(key)) return;
       const play = document.createElement("button");
       play.type = "button";
@@ -94,20 +96,22 @@ function animations(data) {
       const row = document.createElement("div"), thumb = document.createElement("span");
       row.className = "animation";
       thumb.className = "thumb";
-      thumb.style.backgroundPositionX = (index * 100 / (catalog.length - 1)) + "%";
+      thumb.style.setProperty("--frame", index);
       play.prepend(thumb);
       const toggle = document.createElement("input");
       toggle.type = "checkbox";
       toggle.setAttribute("role", "switch");
       toggle.setAttribute("aria-label", title + " en veille");
-      animationSwitches.push(toggle);
+      animationSwitches[index] = toggle;
       toggle.onchange = () => {
-        const hidden = showing.options.idle_mask & ~((1 << animationSwitches.length) - 1);
-        const idle_mask = animationSwitches.reduce((bits, el, i) => el.checked ? bits | (1 << i) : bits, hidden);
+        const idle_mask = animationSwitches.reduce((bits, el, i) =>
+          el.checked ? bits | (1 << i) : bits & ~(1 << i), showing.options.idle_mask);
         post("settings", {idle_mask}, "Enregistré");
       };
       row.append(play, toggle);
-      (key === "cat" ? $("#cat") : index < 7 ? games : index < 11 ? $("#seasons") : $("#visitors")).append(row);
+      const list = index < 7 || extraGames.includes(key) ? games
+        : key === "cat" ? $("#cat") : index < 11 ? $("#seasons") : $("#visitors");
+      list.append(row);
     });
   }
   animationSwitches.forEach((el, i) => { el.checked = Boolean(o.idle_mask & (1 << i)); });
@@ -115,12 +119,12 @@ function animations(data) {
     btn.setAttribute("aria-pressed", String(btn.dataset.game === (s.preview || s.automatic)));
   }
   if (extended) {
-    const mask = o.idle_mask & ((1 << animationSwitches.length) - 1);
+    const mask = animationSwitches.reduce((bits, el, i) => bits | (o.idle_mask & (1 << i)), 0);
     const fields = [mask, o.idle_delay, o.idle_pause, o.season_interval, o.visitor_interval];
     if (cat) fields.push(o.cat_interval);
     const settings = fields.join(" ");
     $("#rotation-status").textContent = settings !== s.idle_settings ? "Synchronisation avec Bob…"
-      : o.idle_mask & 127 ? "En veille, les jeux activés défilent à tour de rôle."
+      : games.querySelector("input:checked") ? "En veille, les jeux activés défilent à tour de rôle."
       : "Aucun jeu automatique. Les aperçus restent disponibles.";
   }
 }

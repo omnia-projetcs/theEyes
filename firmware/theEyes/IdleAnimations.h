@@ -3,10 +3,11 @@
 #include "Avatar.h"
 
 namespace IdleAnimations {
-// Bit order on the wire matches the games, seasons and visitors in Avatar.h.
+// USB names and stored switch bits are append-only.
 constexpr const char *names[] = {
     "space", "maze", "snake", "duel", "flight", "tower", "summit",
-    "snow", "rain", "sun", "leaves", "santa", "elf", "swallows", "squirrel", "reaper", "cat"
+    "snow", "rain", "sun", "leaves", "santa", "elf", "swallows", "squirrel", "reaper", "cat",
+    "flappy", "quest", "astres", "fractal"
 };
 constexpr unsigned games = static_cast<unsigned>(Avatar::ArcadeGame::Count);
 constexpr unsigned visitors = games + static_cast<unsigned>(Avatar::Season::Autumn);
@@ -14,6 +15,15 @@ constexpr unsigned count = sizeof(names) / sizeof(*names);
 constexpr unsigned cat = visitors + static_cast<unsigned>(Avatar::ClockVisitor::Reaper);
 static_assert(count == cat + 1);
 constexpr unsigned all = (1u << count) - 1;
+
+// Keep games together for BOOT and automatic playback. Clock bits stay at 7..16.
+constexpr unsigned wireIndex(unsigned id) {
+    constexpr unsigned original = static_cast<unsigned>(Avatar::ArcadeGame::Flappy);
+    return id < original ? id : id < games ? id + count - games : id - (games - original);
+}
+
+constexpr const char *name(unsigned id) { return names[wireIndex(id)]; }
+constexpr unsigned switchBit(unsigned id) { return 1u << wireIndex(id); }
 
 // Choose once per visit, excluding the previous scene even for manual previews.
 constexpr Avatar::CatScene nextCatScene(Avatar::CatScene previous, uint32_t random) {
@@ -71,6 +81,21 @@ struct DuelRotation {
     }
 };
 
+struct FractalRotation {
+    uint32_t started = 0, seed = 0, plays = 0;
+
+    uint32_t select(uint32_t now, uint32_t elapsed, uint32_t (*random)()) {
+        if (!plays || now - elapsed != started) {
+            started = now - elapsed;
+            const uint32_t next = random();
+            // Adjacent seeds always open with different families, even at UINT32_MAX.
+            seed = plays && next % 3 == seed % 3 ? next ^ 1u : next;
+            ++plays;
+        }
+        return seed;
+    }
+};
+
 struct Settings {
     unsigned enabled = all;
     unsigned delay = 300, pause = 240, season = 180, visitor = 30, catInterval = 60; // seconds
@@ -82,7 +107,7 @@ struct Settings {
     }
 
     bool includes(unsigned id) const {
-        return id < count && (enabled & (1u << id));
+        return id < count && (enabled & switchBit(id));
     }
 
     Avatar::CatFrame catFrame(uint32_t visibleMs) const {

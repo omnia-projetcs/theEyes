@@ -1,4 +1,5 @@
 #include "Avatar.h"
+#include "ArcadeFractal.h"
 #include "ArcadeMaze.h"
 #include "ArcadeScenes.h"
 #include "Board.h"
@@ -1324,15 +1325,16 @@ void drawSnakeDemo(uint16_t *pixels, uint32_t elapsedMs, float opacity) {
 }
 
 void Avatar::renderArcade(uint16_t *pixels, ArcadeGame game, uint32_t elapsedMs, bool deferExpansion,
-                          bool alternateDuel) {
-    const bool compact = game == ArcadeGame::Duel && deferExpansion;
+                          bool alternateDuel, uint32_t seed) {
+    const bool compact = deferExpansion && compactArcade(game);
     if (elapsedMs >= arcadeDurationMs) {
         const int side = compact ? size / 2 : size;
         std::memset(pixels, 0, side * side * sizeof(uint16_t));
         return;
     }
-    // These three scenes repaint every row, including during the fades.
-    if (game != ArcadeGame::Duel && game != ArcadeGame::Flight && game != ArcadeGame::Summit)
+    // These scenes repaint every row, including during the fades.
+    if (!compactArcade(game) && game != ArcadeGame::Flight && game != ArcadeGame::Summit
+        && game != ArcadeGame::Quest && game != ArcadeGame::Quest3D)
         std::memset(pixels, 0, size * size * sizeof(uint16_t));
     constexpr float fadeMs = 520.0f;
     const float opacity = std::min({1.0f, elapsedMs / fadeMs, (arcadeDurationMs - elapsedMs) / fadeMs});
@@ -1340,10 +1342,17 @@ void Avatar::renderArcade(uint16_t *pixels, ArcadeGame game, uint32_t elapsedMs,
         case ArcadeGame::Space: drawSpaceDemo(pixels, elapsedMs, opacity); break;
         case ArcadeGame::Maze: drawMazeDemo(pixels, elapsedMs, opacity); break;
         case ArcadeGame::Snake: drawSnakeDemo(pixels, elapsedMs, opacity); break;
+        case ArcadeGame::Fractal:
+            ArcadeFractal::render(pixels, elapsedMs, seed);
+            if (!compact) Board::expand2x(pixels, pixels, size / 2);
+            break;
         case ArcadeGame::Duel:
         case ArcadeGame::Flight:
         case ArcadeGame::Tower:
         case ArcadeGame::Summit:
+        case ArcadeGame::Flappy:
+        case ArcadeGame::Quest:
+        case ArcadeGame::Quest3D:
             // Both Duel lineups have the same one-minute playback and fades.
             if (game == ArcadeGame::Duel && alternateDuel) elapsedMs += arcadeDurationMs;
             ArcadeScenes::render(pixels, game, elapsedMs, opacity, compact);

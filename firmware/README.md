@@ -4,17 +4,21 @@ See the main README for the [hardware references](../README.md#hardware) and [Li
 
 ## Display and animations
 
-The images and GIFs below use frames rendered directly from the firmware.
+The images and GIFs below use Bob's display code. For full-length playback, download the [standalone HTML preview](../.visualizations/theeyes-avatar.html) and open it locally in a recent browser. Choose a scene, pause it, drag the timeline or replay it. The preview uses a fixed clock time of 07:30 and needs no board or network connection.
 
-![Twelve screen views showing idle, wake, listening, thinking, speaking, working, success, alarm, offline, sleep, music, and notification](../docs/images/avatar-states.png)
+![Bob's 16 faces, from idle through worried, hot, curious and yawning](../docs/images/avatar-states.png)
 
 In demo mode, tap the screen to cycle through the avatar states. While Bob records a voice request, a band of light sweeps down both eyes. The eyes move while Bob thinks, and the waveform in the middle of the face follows his voice as he speaks. During music playback, five amber bars rise and fall with the audio level.
 
+### Clock and visitors
+
 After one minute of inactivity, Bob closes his eyes and shows the time in Paris. The display updates every minute, and the USB service syncs the clock from the PC.
 
-![Animated clock showing snow, rain, sun, falling leaves, Santa crossing the screen, and a swinging alarm bell](../docs/images/clock-animations.gif)
+![Clock showing snow, rain, sunshine, falling leaves, a scheduled alarm and a ringing alarm](../docs/images/clock-animations.gif)
 
 By default, after three minutes of inactivity, a five-second translucent animation appears behind the clock. It repeats every three minutes while Bob stays asleep. The clock month determines the effect. Bob shows snow from December through February, rain from March through May, sun from June through August, and falling leaves from September through November.
+
+![Santa, an elf, swallows, a squirrel and the Grim Reaper crossing the clock](../docs/images/clock-visitors.gif)
 
 While the clock is visible, a translucent seasonal visitor crosses behind it every thirty seconds by default. Each pass lasts three seconds and starts from a different edge than the previous one. A little elf runs past from March through May, a flock of swallows flies by from June through August, and a squirrel bounds across in September and November. In October, the Grim Reaper glides by with a sickle. Santa runs across with a bag of gifts in December.
 
@@ -22,21 +26,61 @@ Open **Écran → Animations de l’horloge** to preview or disable individual e
 
 **Petit chat** walks above the time and pauses to chase a butterfly, wash a paw, stretch or lie down for a nap. The cat stretches after sleeping and walks away at an easy pace. Each visit picks one of four scenes at random, excluding the previous one, including during previews. This year-round visit lasts 18 seconds. It starts eight seconds after the clock appears, then repeats every minute by default, alternating directions. Use **Passage du chat** to set its own interval, or turn off its switch. Night mode and ringing alarms suspend automatic visits.
 
+![The little cat chasing a butterfly, napping, washing a paw and stretching above the clock](../docs/images/clock-cat.gif)
+
+### Arcade demos
+
 ![Animated excerpts from the space, maze, and snake demos](../docs/images/arcade-demos.gif)
+
+In the maze chase, a rover collects pellets while three drones try to catch it. Power cells let the rover tag the drones and send them back to their starting points. The demo tracks score and lives, refills the maze when the rover clears it, and starts a fresh game after the last life is lost.
 
 ![Duel, Escadrille, Tour des fûts and Îles célestes rendered on round displays](../docs/images/arcade-companion.gif)
 
-In **Écran → Animations d’arcade**, use the switches to include any of the seven games in the rotation. **Délai d’inactivité** sets how long Bob waits before the first game (10 seconds to one hour, default five minutes). Each game lasts one minute. **Entre deux jeux** sets the pause before the next enabled game (zero to one hour, default four minutes). Switching all games off leaves the clock and its effects available. The PC stores these settings and sends them back on USB reconnection.
+In **Écran → Animations d’arcade**, use the switches to include any of the eleven demos in the rotation. **Délai d’inactivité** sets how long Bob waits before the first game (10 seconds to one hour, default five minutes). Each game lasts one minute. **Entre deux jeux** sets the pause before the next enabled game (zero to one hour, default four minutes). Switching all games off leaves the clock and its effects available. The PC stores these settings and sends them back on USB reconnection.
 
-**Duel** shows two 30-second team fights per minute. Each new playback alternates between two sets of matches, so all 22 fighters appear over two plays. The opening pair trades seven blows, including a special move each, before the first tag at six seconds. The teams then take turns switching every 3.6 seconds. Each team of four shares a life bar. The highlighted portrait follows the active fighter and the outgoing partner assists during each switch.
+**Duel** shows two 30-second team fights per minute. Each new playback alternates between two sets of matches, so all 22 fighters appear over two plays. In the HTML preview, select **Duel** and **Duel II** to see both lineups. The opening pair trades seven blows, including a special move each, before the first tag at six seconds. The teams then take turns switching every 3.6 seconds. Each team of four shares a life bar. The highlighted portrait follows the active fighter and the outgoing partner assists during each switch.
 
 All eight fighters in a bout perform a special move. Each move has 870 ms to build up and 360 ms to recover before the next attack. Jumps, approaches and switches run without speed lines. Special moves keep their own effects, such as a web or a lightning bolt.
 
-**Escadrille** follows a twin-engine plane through waves of aircraft over an archipelago. In **Tour des fûts**, a horned giant throws dynamite as a robot climbs ladders and jumps over rolling barrels to relight a beacon. **Îles célestes** follows a fox collecting coins as it jumps between floating gardens from daylight to nightfall.
+**Escadrille** follows a twin-engine plane through waves of aircraft over an archipelago. The boss arrives for the final ten seconds.
+
+In **Tour des fûts**, a horned giant throws dynamite as a robot climbs ladders and jumps over rolling barrels to relight a beacon.
+
+**Îles célestes** follows a fox through floating gardens, a canyon, a temple, an underwater cavern and a glacier before the final encounter with a dragon at the castle.
+
+![Flappy Plume flying between gates over the sea at midday, sunset and night](../docs/images/flappy-plume.gif)
+
+In **Flappy Plume**, a coral bird flies through 36 gates over the sea, collecting a star at each crossing.
+
+![Les Trois Astres, from the first slime encounter to the three heroes defeating a horned demon](../docs/images/les-trois-astres.gif)
+
+In **Les Trois Astres**, a knight, an archer and a sorcerer fight slimes, goblins, giant ants and ogres. At 0:36 a horned demon lands on the bridge. The three gems below the party light up as the heroes prepare a combined strike. At 0:55.6 the demon breaks apart in a shower of light.
+
+![An arrow in flight, a diving camera and the final blast in Les Trois Astres 3D](../docs/images/les-trois-astres-3d.gif)
+
+**Les Trois Astres 3D** follows the same minute of combat from moving cameras. Follow the arrow over the archer’s shoulder at 0:12, look down on the giant ants at 0:24 and watch the demon descend from below at 0:36. The knight switches between overhead cuts, sweeps, rising strikes and dives. The archer draws from a quiver and the sorcerer levitates to cast. The [motion code](theEyes/QuestMotion.h) keeps their poses tied to the same impacts as the 2D edition. The ESP32 draws articulated 3D models at 180 × 180, using part of the existing display buffer for depth, then doubles the pixels for the LCD. Send `astres status` over USB to read the number of frames drawn and the board time in milliseconds.
+
+![Julia sets, folded crystals and rosettes from three different runs of Fractales](../docs/images/fractales.gif)
+
+**Fractales** spends 20 seconds each on a Julia set, a crystal and a rosette. Each run starts with a different family from the previous run. A random seed controls the order, shapes, palette, speed and direction of rotation. The [offline preview](../.visualizations/theeyes-avatar.html) keeps the same seed while you pause or move the slider and picks another when you restart or the minute loops.
+
+Send `fractal status` over USB to read the frame count, board time in milliseconds, number of runs and opening family (0 for Julia, 1 for crystals, 2 for rosettes).
+
+Flappy Plume, Les Trois Astres, Les Trois Astres 3D and Fractales join the rotation on upgrade if at least one game was enabled. Each switch appears when the board reports support for that game.
 
 Press a name or thumbnail to preview an animation even when its switch is off. Choose **Arrêter** or tap Bob to interrupt it. Night mode suspends automatic animations. Audio and alarms keep priority.
 
-In the maze chase, a rover collects pellets while three drones try to catch it. Power cells let the rover tag the drones and send them back to their starting points. The demo tracks score and lives, refills the maze when the rover clears it, and starts a fresh game after the last life is lost.
+[Artwork and sources for Petit chat, Duel and Les Trois Astres](../README.md#artwork-and-sources)
+
+### Rebuild the display previews
+
+Run this command from the project root to update the images in `docs/images/` and the embedded WebAssembly module in `.visualizations/theeyes-avatar.html`. The [preview bridge](../docs/preview.cpp) uses the same drawing functions and packed sprites as the board, so you can rebuild without the original PNG sheets.
+
+```bash
+WASI_CXX=clang++-22 node docs/build-previews.cjs
+```
+
+The [builder](../docs/build-previews.cjs) uses Node.js, FFmpeg with `drawtext`, DejaVu Sans and a Clang toolchain targeting WASI. On Ubuntu the toolchain packages used here are `clang-22`, `lld-22`, `wasi-libc`, `libc++-22-dev-wasm32`, `libc++abi-22-dev-wasm32` and `libclang-rt-22-dev-wasm32`. If your WASI libraries are outside `/usr`, set `WASI_SYSROOT` to their installation prefix.
 
 ## Talk to Bob
 
@@ -44,7 +88,7 @@ Keep the device connected over USB. With the voice service running on the PC, ta
 
 With the PC service connected, a short press of **BOOT** (upper right, USB-C down) starts or stops recording or interrupts playback on release. During an alarm, a short press dismisses the current chime. [Waveshare board documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.85C#onboard-resources)
 
-Without the service, press **BOOT** briefly to show the clock. If the clock is already visible, the first press goes straight to the first face. Further presses cycle through the 16 faces, seven games and ten clock animations, then return to the clock. A minute of inactivity ends manual browsing. Tapping the screen still cycles through faces.
+Without the service, press **BOOT** briefly to show the clock. If the clock is already visible, the first press goes straight to the first face. Further presses cycle through the 16 faces, eleven arcade demos and ten clock animations, then return to the clock. A minute of inactivity ends manual browsing. Tapping the screen still cycles through faces.
 
 Hold **BOOT** for two seconds to pause or resume the programmed alarm, with or without the PC. Bob keeps its time and repeat days across restarts. A green bell means enabled, a crossed red bell means paused, and an amber bell with dashes means the change was unavailable. If a paused one-time alarm has passed, resuming it schedules the next occurrence of that local time.
 

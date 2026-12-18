@@ -1,6 +1,7 @@
 #include "ArcadeFlight.h"
 #include "Avatar.h"
 #include "Board.h"
+#include "QuestMotion.h"
 
 #include <algorithm>
 #include <cassert>
@@ -96,6 +97,152 @@ bool contains(int left, int top, int right, int bottom, uint32_t color) {
     return false;
 }
 
+void checkFlappy() {
+    auto show = [](int ms) { Avatar::renderArcade(pixels, Game::Flappy, ms); };
+    auto pixel = [](int x, int y) { return pixels[2 * (y * size + x)]; };
+    // The full-size microphone path and the LCD's compact path must agree.
+    static uint16_t compact[size * size / 4], expanded[size * size];
+    for (unsigned ms = 0; ms < Avatar::arcadeDurationMs; ms += 33) {
+        show(ms);
+        std::fill(std::begin(compact), std::end(compact), 0xFFFF);
+        Avatar::renderArcade(compact, Game::Flappy, ms, true);
+        Board::expand2x(compact, expanded, size / 2);
+        assert(std::equal(std::begin(pixels), std::end(pixels), expanded));
+    }
+    for (int gate = 1; gate <= 36; ++gate) {
+        const int time = gate * 1600;
+        // Locate the star before the bird reaches it, then check both gate caps.
+        show(time - 800);
+        int center = 0;
+        for (int y = 55; y <= 125; ++y)
+            if (pixel(110, y) == Board::lcdColor(0xFFF9E6)
+                && pixel(104, y) == Board::lcdColor(0xFFCE55)) center = y;
+        assert(center);
+        show(time);
+        assert(contains(52, center - 10, 65, center + 4, 0xFF5260));
+        assert(contains(59, center - 45, 62, center - 30, 0x78FDE5));
+        assert(contains(59, center + 30, 62, center + 45, 0x78FDE5));
+        // The score changes on the crossing, even if intermediate frames were skipped.
+        uint16_t score[5 * 7];
+        for (int i = 0; i < 35; ++i) score[i] = pixel(91 + i % 7 * 2, 10 + i / 7 * 2);
+        show(time - 1);
+        bool changed = false;
+        for (int i = 0; i < 35; ++i) changed |= score[i] != pixel(91 + i % 7 * 2, 10 + i / 7 * 2);
+        assert(changed);
+    }
+    show(59300);
+    assert(!contains(40, 35, 80, 145, 0xFF5260));
+    assert(contains(110, 40, 140, 110, 0xFF5260));
+}
+
+void checkQuest() {
+    auto show = [](int ms) { Avatar::renderArcade(pixels, Game::Quest, ms); };
+    auto pixel = [](int x, int y) { return pixels[2 * (y * size + x)]; };
+    // The upper diamonds advance once per encounter.
+    for (int wave = 0; wave < 4; ++wave) {
+        show(9000 * wave + 1500);
+        for (int i = 0; i < 5; ++i)
+            assert(pixel(64 + i * 13, 14) == Board::lcdColor(i <= wave ? 0xFFCE55 : 0x66527F));
+    }
+    // Boss HP cannot drop on a missed frame or a block. All three seals
+    // must light up before the finishing blow takes the remaining HP.
+    int last = 73, hits = 0;
+    for (int ms = 37500; ms < 55600; ms += 33) {
+        show(ms);
+        int hp = 0;
+        for (int x = 54; x < 126; ++x) hp += pixel(x, 16) == Board::lcdColor(0xC91439);
+        assert(hp > 0 && hp <= last);
+        if (hp < last && last < 73) ++hits;
+        last = hp;
+    }
+    assert(hits == 8);
+    show(51900);
+    assert(pixel(70, 159) == Board::lcdColor(0x46FF9E));
+    assert(pixel(90, 159) == Board::lcdColor(0x68E6FF));
+    assert(pixel(110, 159) == Board::lcdColor(0xFF9737));
+    show(55600);
+    assert(!contains(54, 15, 126, 18, 0xC91439));
+    assert(contains(101, 63, 133, 86, 0xFFF9E6));
+    show(56180); // The white core has vanished, leaving only the gold rim.
+    assert(pixel(121, 71) == Board::lcdColor(0xFFCE55));
+    show(58700);
+    assert(contains(83, 35, 97, 52, 0xFFF9E6));
+    assert(!contains(54, 15, 126, 18, 0x5E2342));
+}
+
+void checkChoreography() {
+    using namespace QuestMotion;
+    // Ground contact stays fixed while the other heel clears the ground.
+    for (float distance : {-.22f, 0.f, .22f}) {
+        const Step planted(distance,1), passing(distance,-1);
+        assert(planted.lift == 0 && std::abs(planted.x + distance) < .0001f);
+        assert(passing.lift > 0);
+    }
+    const Bow draw(-Bow::flight,0,0), released(105-Bow::flight,0,0);
+    assert(draw.nock == 1 && draw.pull == 1 && draw.string > .6f);
+    assert(released.nock == 0 && released.pull == 0 && released.string < .3f);
+    assert(released.release > .95f && released.arm == 1);
+    const Spellcast gather(-Spellcast::flight-264), cast(-Spellcast::flight);
+    assert(gather.gather == 1 && gather.propel == 0);
+    assert(cast.propel == 1 && cast.hover > .9f);
+    assert(stagger(-5)==0 && stagger(0)==0 && stagger(130)==1 && stagger(750)==0);
+
+    unsigned styles = 0;
+    for (int ms : {4410,7430,14240,25390,31520,34570,40250,45300,49300,55600}) {
+        const Sword ready{Fight(ms-316)}, hit{Fight(ms)}, recover{Fight(ms+340)};
+        assert(ready.wind > .9f && ready.swing == 0);
+        assert(hit.swing == 1 && hit.advance == 1 && hit.height > 0);
+        assert(Sword{Fight(ms+64)}.swing == 1);
+        assert(recover.follow > .8f && recover.height == 0 && recover.land == 1);
+        styles |= 1u << hit.style;
+    }
+    assert(styles == 15);
+}
+
+
+void checkQuest3D() {
+    using namespace QuestRenderer;
+    // A nearer triangle wins regardless of draw order. A camera orbit swaps depth.
+    const Lens side({0,0,0}, 0, 0, 5, 64, 64, 0, 0);
+    uint16_t color[64 * 64]{}, depth[64 * 64]{};
+    View view{color, depth, 64, 64, side, 256, 0};
+    for (int angle : {0, 1}) {
+        view.cam = Lens({0,0,0}, angle * tau / 2, 0, 5, 64, 64, 0, 0);
+        std::fill_n(depth, 64 * 64, 0);
+        for (int d : {1, -1, 1})
+            view.face({-1,-1,float(d)}, {0,1,float(d)}, {1,-1,float(d)}, d > 0 ? 0xFFA935 : 0x54EDFF);
+        assert(color[32 * 64 + 32] == Board::lcdColor(angle ? 0x54EDFF : 0xFFA935));
+    }
+    auto show = [](int ms) { Avatar::renderArcade(pixels, Game::Quest3D, ms); };
+    for (int ms : {840, 12220, 24000, 30000, 38000, 52400, 58800}) {
+        show(ms);
+        assert(pixels[size * size / 2 + size / 2]);
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x)
+                assert(pixels[y * size + x] == pixels[(y & ~1) * size + (x & ~1)]);
+    }
+    // Check the distinct portraits and gold armour trim at LCD resolution.
+    show(630);
+    assert(contains(30, 45, 80, 85, 0xD2F3F4));
+    assert(contains(30, 45, 80, 85, 0xF6AF78));
+    assert(contains(98, 50, 163, 106, 0xFFD476));
+    show(18540);
+    assert(contains(71, 82, 115, 129, 0xDBDFFF));
+    show(36500);
+    assert(contains(60, 12, 97, 42, 0xFFD476));
+    show(12220);
+    assert(contains(31, 40, 125, 118, 0x74FF98)); // Arrow between the two goblins.
+    show(37700);
+    assert(contains(24, 16, 160, 153, 0xFF552C)); // Demon heart and eyes.
+    show(55600);
+    assert(std::all_of(std::begin(pixels), std::end(pixels), [](uint16_t p) {
+        return (__builtin_bswap16(p) >> 11) >= 28;
+    }));
+    show(59300);
+    assert(contains(20, 22, 158, 95, 0xFFF9BD)); // Sparks after the flash.
+    assert(!contains(24, 16, 160, 153, 0xFF552C));
+}
+
 void checkSummit() {
     auto show = [](int ms) { Avatar::renderArcade(pixels, Game::Summit, ms); };
     // These are foreground features, independent of the sky gradient.
@@ -174,6 +321,28 @@ void checkDragon() {
     assert(contains(87, 88, 93, 95, 0xE42C60)); // Crown on the fox.
 }
 
+void checkFractal() {
+    constexpr int area = size * size / 4;
+    static uint16_t compact[size * size];
+    static_assert(Avatar::compactArcade(Game::Fractal));
+    for (uint32_t seed : {0u, 1u, 2u, 0xabcdef01u, UINT32_MAX}) {
+        for (int t : {2300, 22300, 42300}) {
+            std::fill(std::begin(compact), std::end(compact), 0xABCD);
+            Avatar::renderArcade(compact, Game::Fractal, t, true, false, seed);
+            assert(std::all_of(compact + area, std::end(compact), [](uint16_t p) { return p == 0xABCD; }));
+            assert(std::equal(compact, compact + area / 2, std::make_reverse_iterator(compact + area)));
+            assert(std::count(compact, compact + area, 0) < area / 2);
+            Board::expand2x(compact, compact, size / 2);
+            Avatar::renderArcade(pixels, Game::Fractal, t + 130, false, false, seed);
+            assert(!std::equal(std::begin(pixels), std::end(pixels), compact));
+            Avatar::renderArcade(pixels, Game::Fractal, t, false, false, seed ^ 1u);
+            assert(!std::equal(std::begin(pixels), std::end(pixels), compact));
+            Avatar::renderArcade(pixels, Game::Fractal, t, false, false, seed);
+            assert(std::equal(std::begin(pixels), std::end(pixels), compact));
+        }
+    }
+}
+
 void checkRedraws(Game game) {
     static uint16_t replay[size * size];
     for (uint32_t t : {0u, 520u, 1575u, 4631u, 9999u, 30000u, 49999u, 50000u, 52800u,
@@ -190,8 +359,17 @@ void checkRedraws(Game game) {
 
 int main() {
     checkFlight();
+    checkFlappy();
+    checkQuest();
+    checkChoreography();
+    checkQuest3D();
+    checkFractal();
     checkSummit();
     checkDragon();
     checkRedraws(Game::Flight);
     checkRedraws(Game::Summit);
+    checkRedraws(Game::Flappy);
+    checkRedraws(Game::Quest);
+    checkRedraws(Game::Quest3D);
+    checkRedraws(Game::Fractal);
 }

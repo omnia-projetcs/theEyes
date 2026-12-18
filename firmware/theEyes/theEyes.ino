@@ -25,6 +25,9 @@ bool displayedPcMicrophone = false;
 int displayedMinute = -1;
 uint32_t displayedArcadeTime = UINT32_MAX;
 uint32_t duelFrames = 0;
+uint32_t astresFrames = 0;
+uint32_t fractalFrames = 0;
+IdleAnimations::FractalRotation fractalRotation;
 IdleAnimations::DuelRotation duelRotation;
 IdleAnimations::Settings animations;
 IdleAnimations::Standalone standalone;
@@ -89,7 +92,7 @@ bool companionCommand() {
             Serial.println("IDLE invalid");
             return true;
         }
-        if (((next.enabled ^ animations.enabled) & ~(1u << IdleAnimations::cat)) != 0
+        if (((next.enabled ^ animations.enabled) & ~IdleAnimations::switchBit(IdleAnimations::cat)) != 0
             || next.delay != animations.delay || next.pause != animations.pause)
             arcadeSince = millis();
         animations = next;
@@ -109,12 +112,12 @@ bool companionCommand() {
             return true;
         }
         for (unsigned i = 0; i < IdleAnimations::count; ++i) {
-            if (strcmp(name, IdleAnimations::names[i]) == 0 && Voice::state() == Avatar::State::Idle) {
+            if (strcmp(name, IdleAnimations::name(i)) == 0 && Voice::state() == Avatar::State::Idle) {
                 standalone = {};
                 preview = i;
                 previewStart = millis();
                 if (i == IdleAnimations::cat) catScene = IdleAnimations::nextCatScene(catScene, esp_random());
-                previewName = IdleAnimations::names[i];
+                previewName = IdleAnimations::name(i);
                 displayedArcadeTime = UINT32_MAX;
                 return true;
             }
@@ -181,6 +184,15 @@ void runCommand() {
     }
     if (strcmp(command, "duel status") == 0) {
         Serial.printf("DUEL frames %lu %lu\n", static_cast<unsigned long>(duelFrames), millis());
+        return;
+    }
+    if (strcmp(command, "fractal status") == 0) {
+        Serial.printf("FRACTAL frames %lu %lu %lu %u\n", static_cast<unsigned long>(fractalFrames), millis(),
+                      static_cast<unsigned long>(fractalRotation.plays), unsigned(fractalRotation.seed % 3));
+        return;
+    }
+    if (strcmp(command, "astres status") == 0) {
+        Serial.printf("ASTRES frames %lu %lu\n", static_cast<unsigned long>(astresFrames), millis());
         return;
     }
     if (strcmp(command, "clock status") == 0) {
@@ -386,16 +398,20 @@ void loop() {
                 Serial.println("IDLE stopped");
             }
             if (scene.id != IdleAnimations::count) {
-                // Use the display loop's actual elapsed time for fast attacks, without
+                // Use the display loop's actual elapsed time for fast motion, without
                 // snapping the same frame to both the 33 ms and the 65 ms clocks.
                 const bool duel = scene.id == static_cast<unsigned>(Avatar::ArcadeGame::Duel);
-                const uint32_t arcadeTime = duel ? scene.elapsed : scene.elapsed / arcadeFrameIntervalMs * arcadeFrameIntervalMs;
+                const auto game = static_cast<Avatar::ArcadeGame>(scene.id);
+                const bool astres = game == Avatar::ArcadeGame::Quest3D;
+                const bool smooth = Avatar::compactArcade(game) || game == Avatar::ArcadeGame::Quest || astres;
+                const uint32_t arcadeTime = smooth ? scene.elapsed : scene.elapsed / arcadeFrameIntervalMs * arcadeFrameIntervalMs;
                 if (arcadeTime != displayedArcadeTime || scene.id != displayedAnimation || microphoneChanged) {
-                    const bool doublePixels = duel && !pcMicrophoneStreaming;
+                    const bool doublePixels = Avatar::compactArcade(game) && !pcMicrophoneStreaming;
                     if (scene.id < IdleAnimations::games) {
                         const bool alternate = duel && duelRotation.select(drawAt, scene.elapsed);
-                        Avatar::renderArcade(frame, static_cast<Avatar::ArcadeGame>(scene.id), arcadeTime,
-                                             doublePixels, alternate);
+                        const uint32_t seed = game == Avatar::ArcadeGame::Fractal
+                            ? fractalRotation.select(drawAt, scene.elapsed, esp_random) : 0;
+                        Avatar::renderArcade(frame, game, arcadeTime, doublePixels, alternate, seed);
                     } else {
                         std::tm local{};
                         const bool validTime = Board::localClock(local);
@@ -413,12 +429,14 @@ void loop() {
                     }
                     drawFrame(pcMicrophoneStreaming, doublePixels);
                     if (ready && duel) ++duelFrames;
+                    if (ready && astres) ++astresFrames;
+                    if (ready && game == Avatar::ArcadeGame::Fractal) ++fractalFrames;
                     if (ready && previewing && previewName && arcadeTime >= 520) {
                         Serial.printf("ARCADE shown %s\n", previewName);
                         previewName = nullptr;
                     } else if (ready && !previewing && automaticGame != scene.id && arcadeTime >= 520) {
                         automaticGame = scene.id;
-                        Serial.printf("IDLE shown %s\n", IdleAnimations::names[scene.id]);
+                        Serial.printf("IDLE shown %s\n", IdleAnimations::name(scene.id));
                     }
                     displayedArcadeTime = arcadeTime;
                     displayedAnimation = scene.id;

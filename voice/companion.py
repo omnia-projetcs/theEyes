@@ -22,8 +22,15 @@ ANIMATIONS = (
     ("snow", "Neige"), ("rain", "Pluie"), ("sun", "Soleil"), ("leaves", "Feuilles"),
     ("santa", "Père Noël"), ("elf", "Lutin"), ("swallows", "Hirondelles"),
     ("squirrel", "Écureuil"), ("reaper", "Faucheuse"), ("cat", "Petit chat"),
+    ("flappy", "Flappy Plume"), ("quest", "Les Trois Astres"), ("astres", "Les Trois Astres 3D"),
+    ("fractal", "Fractales"),
 )
-CAT_BIT = 1 << (len(ANIMATIONS) - 1)
+CAT_BIT = 1 << 16
+FLAPPY_BIT = 1 << 17
+QUEST_BIT = 1 << 18
+ASTRES_BIT = 1 << 19
+FRACTAL_BIT = 1 << 20
+ORIGINAL_GAMES = (1 << 7) - 1
 RECOGNIZERS = ("whisper-large-v3-turbo", "whisper-base")
 
 
@@ -71,8 +78,18 @@ class Options:
     def display(self):
         return f"companion settings {self.brightness} {COLORS[self.eyes]} {int(self.night)} {int(self.personality)}"
 
-    def idle_settings(self, clock_cat=False):
-        mask = self.idle_mask if clock_cat else self.idle_mask & (CAT_BIT - 1)
+    def idle_settings(self, clock_cat=False, flappy=False, quest=False, astres=False, fractal=False):
+        mask = self.idle_mask
+        if not clock_cat:
+            mask &= ~CAT_BIT
+        if not flappy:
+            mask &= ~FLAPPY_BIT
+        if not quest:
+            mask &= ~QUEST_BIT
+        if not astres:
+            mask &= ~ASTRES_BIT
+        if not fractal:
+            mask &= ~FRACTAL_BIT
         profile = f"{mask} {self.idle_delay} {self.idle_pause} {self.season_interval} {self.visitor_interval}"
         return f"{profile} {self.cat_interval}" if clock_cat else profile
 
@@ -143,10 +160,20 @@ class Companion:
         self.idle_retry = 0
         try:
             values = read_json(self.settings_path, {})
-            # The original 16 switches keep their positions. Enable the new
-            # companion on first use without writing over existing preferences.
-            if isinstance(values, dict) and "cat_interval" not in values and type(values.get("idle_mask")) is int:
-                values["idle_mask"] |= CAT_BIT
+            # Add new games once, without restarting a disabled arcade rotation.
+            if isinstance(values, dict) and type(values.get("idle_mask")) is int:
+                if "cat_interval" not in values:
+                    values["idle_mask"] |= CAT_BIT
+                bits = values.pop("idle_mask_bits", None)
+                if bits is None and values["idle_mask"] & ORIGINAL_GAMES:
+                    values["idle_mask"] |= FLAPPY_BIT
+                if bits in (None, 18) and values["idle_mask"] & (ORIGINAL_GAMES | FLAPPY_BIT):
+                    values["idle_mask"] |= QUEST_BIT
+                if bits in (None, 18, 19) and values["idle_mask"] & (ORIGINAL_GAMES | FLAPPY_BIT | QUEST_BIT):
+                    values["idle_mask"] |= ASTRES_BIT
+                previous_games = ORIGINAL_GAMES | FLAPPY_BIT | QUEST_BIT | ASTRES_BIT
+                if bits in (None, 18, 19, 20) and values["idle_mask"] & previous_games:
+                    values["idle_mask"] |= FRACTAL_BIT
             if isinstance(values, dict) and values.get("voice", "default") not in self.voices:
                 values["voice"] = "default"
             self.options = self.options.update(values, self.voices)
@@ -168,7 +195,7 @@ class Companion:
         self.wake.pause()
         self.status.update(online=False, microphone=False, speaker=False, alarm=None, alarm_days=0,
                            weekly=False, arcade=False, preview="", idle_animations=False, clock_cat=False,
-                           idle_settings="", automatic="")
+                           flappy=False, quest=False, astres=False, fractal=False, idle_settings="", automatic="")
         self.idle_sent = None
         self.arcade_request = None
         self.previous_display = None
@@ -182,7 +209,7 @@ class Companion:
             for name in models:
                 if not (self.directory / "models" / name / "model.bin").is_file():
                     raise ValueError(f"Modèle local manquant ({name}).")
-            save_json(self.settings_path, asdict(opts))
+            save_json(self.settings_path, {**asdict(opts), "idle_mask_bits": len(ANIMATIONS)})
             if self.options.memory != opts.memory:
                 self.memory_revision += 1
             self.options = opts
@@ -244,7 +271,8 @@ class Companion:
 
     def request_arcade(self, game):
         extended = self.status.get("idle_animations") and any(game == name for name, _ in ANIMATIONS)
-        if game == "cat" and not self.status.get("clock_cat"):
+        if ((game == "cat" and not self.status.get("clock_cat"))
+                or (game in ("flappy", "quest", "astres", "fractal") and not self.status.get(game))):
             raise ValueError("Animation indisponible.")
         if not (game in ARCADE or extended) or not self.status["online"] or not self.status.get("arcade"):
             raise ValueError("Animation indisponible.")
@@ -265,7 +293,9 @@ class Companion:
             device.send(profile)
             self.previous_display = profile
         if self.status.get("idle_animations"):
-            settings = self.options.idle_settings(self.status.get("clock_cat"))
+            settings = self.options.idle_settings(self.status.get("clock_cat"), self.status.get("flappy"),
+                                                  self.status.get("quest"), self.status.get("astres"),
+                                                  self.status.get("fractal"))
             # Keep the audio loop non-blocking. Only retry if the board has not echoed the settings.
             if settings != self.idle_sent or (self.status.get("idle_settings") != settings
                                               and time.monotonic() >= self.idle_retry):

@@ -10,7 +10,15 @@ Bob is a voice assistant with an animated face on a round display. He speaks Eng
 - Enable voice alerts for new IMAP email and Discord messages. [Notification setup](firmware/README.md#email-and-discord-notifications)
 - Run `./start-daemon.sh --panel` and open [Bob's local settings](http://127.0.0.1:8765/) to configure his voice, screen, reactions, wake phrase and memory. [Companion controls](firmware/README.md#companion-controls)
 
-The animation above uses frames rendered directly from the firmware. [See the full gallery of screen views, clock effects, and arcade demos](firmware/README.md#display-and-animations).
+Download the [interactive preview](.visualizations/theeyes-avatar.html) and open it in a recent browser. It works offline and uses Bob's display code. Try all 16 faces, follow the little cat through four scenes or scrub through a full minute of any of the eleven arcade demos.
+
+![Flappy Plume flying through gates in daylight, at sunset and at night](docs/images/flappy-plume.gif)
+
+Select **Arcade → Fractales** and press **Replay** to generate a new sequence. Pause and drag the timeline to revisit a pattern.
+
+![Three possible starts for Fractales showing a Julia set, a crystal and a rosette](docs/images/fractales.gif)
+
+[Browse the GIF gallery](firmware/README.md#display-and-animations) · [Clock and cat](firmware/README.md#clock-and-visitors) · [Arcade demos](firmware/README.md#arcade-demos) · [Artwork and sources](#artwork-and-sources)
 
 ## Hardware
 
@@ -70,4 +78,44 @@ The same service provides both **Bob (USB)** audio devices. Use `--cpu` to keep 
 - [firmware/theEyes](firmware/theEyes/) contains the Arduino sketch, display animations, drivers, and USB protocol.
 - [voice](voice/) contains the Python voice service, PipeWire input and output, microphone filtering and diagnostics, and notifications.
 - [3D printing guides](impression-3d/README.md) cover the one-piece stands with a 45° display, compact clip-in stand and spherical enclosure.
-- [.visualizations/theeyes-avatar.html](.visualizations/theeyes-avatar.html) contains an interactive browser preview of the avatar.
+- [docs/build-previews.cjs](docs/build-previews.cjs) generates the gallery images and updates the [standalone HTML preview](.visualizations/theeyes-avatar.html). [Rebuild the previews](firmware/README.md#rebuild-the-display-previews)
+
+## Artwork and sources
+
+**Petit chat.** The [cat poses and butterfly](firmware/theEyes/Avatar.cpp#L306-L439) are pixel patterns drawn directly in the firmware. The cat design was inspired by a reference image supplied for this project. Its original artist and source URL are unknown. [Watch the four scenes](docs/images/clock-cat.gif)
+
+**Les Trois Astres.** The [heroes](firmware/art/quest/party.png), [additional poses](firmware/art/quest/motion.png), [monsters](firmware/art/quest/monsters.png) and [demon](firmware/art/quest/demon.png) were generated for this project with OpenAI ImageGen. [The scene code](firmware/theEyes/ArcadeQuest.cpp) draws the scenery, choreographs the combat and renders the effects. Run `node firmware/pack-quest.cjs` with `sharp` installed to rebuild the 40 poses in [QuestSprites.h](firmware/theEyes/QuestSprites.h). [Watch the battle](docs/images/les-trois-astres.gif)
+
+**Les Trois Astres 3D.** The [models, choreography and camera moves](firmware/theEyes/ArcadeQuest3D.cpp) were created for Bob in C++. The [software renderer](firmware/theEyes/QuestRenderer.h) projects and lights each triangle on the ESP32. Both editions use the same [combat timeline](firmware/theEyes/QuestTimeline.h). [Watch the 3D battle](docs/images/les-trois-astres-3d.gif)
+
+**Fractales.** Bob [calculates the patterns](firmware/theEyes/ArcadeFractal.cpp) on the ESP32 using Julia sets, repeated mirror folds and circle inversions. All shapes and colours come from the code.
+
+**Duel.** The 22 fighter sprite sheets come from [The Spriters Resource](https://www.spriters-resource.com/). [The pose list](firmware/duel-poses.cjs) specifies the frames and portrait crops. [The sprite packer](firmware/pack-duel.cjs) converts them into [the firmware's sprite data](firmware/theEyes/DuelSprites.h).
+
+- [Marvel vs. Capcom 2: New Age of Heroes](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/page-1/) (Dreamcast, Capcom) supplies 19 sheets. [preppy](https://www.spriters-resource.com/profile/preppy/) uploaded them and credits Insanius, Anotak and MountainManJed.
+- [Street Fighter Alpha 3](https://www.spriters-resource.com/arcade/streetfighteralpha3/) (Arcade, Capcom) supplies three sheets. [Blanka](https://www.spriters-resource.com/arcade/streetfighteralpha3/asset/561177/) was uploaded by kilburto, [E. Honda](https://www.spriters-resource.com/arcade/streetfighteralpha3/asset/87079/) by Firejoker54 and [Sagat](https://www.spriters-resource.com/arcade/streetfighteralpha3/asset/146068/) by the shirt ninja.
+
+<details>
+<summary>Individual Marvel vs. Capcom 2 sprite sheets</summary>
+
+- [Anakaris](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/554775/)
+- [Cable](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555087/)
+- [Captain America](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/554794/)
+- [Colossus](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555630/)
+- [Cyclops](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/554777/)
+- [Dhalsim](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555622/)
+- [Hulk](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/554797/)
+- [Iron Man](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555631/)
+- [Juggernaut](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555626/)
+- [M. Bison](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555716/)
+- [Magneto](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555614/)
+- [Ryu](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/553093/page-1/)
+- [Sentinel](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555632/)
+- [Spider-Man](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/554796/)
+- [Spiral](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555718/)
+- [Storm](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555612/)
+- [Venom](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/554798/)
+- [Wolverine (Bone)](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/555638/)
+- [Zangief](https://www.spriters-resource.com/dreamcast/marvelvscapcom2newageofheroes/asset/554726/)
+
+</details>
